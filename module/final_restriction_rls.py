@@ -149,7 +149,7 @@ def push_stage(self, start):
         if not select_accurate_stage(self, mid, index):
             return False
         if complete_battle(self):
-            set_final_restriction_rls_config_info(self, "passed_stage", True)
+            set_final_restriction_rls_config_info(self, "passed_stage", mid)
             l = mid + 1
         else:
             r = mid
@@ -664,13 +664,15 @@ def get_empty_position_in_clear_formation(self):
 
 
 def region_student_is_available(img, x, y):
-    start_dx = -6
-    start_dy = 51
+    # Inset all four sides inside the portrait interior to avoid outer glowing
+    # borders, starter-skill number badges, level text, and bottom corner icons.
+    start_dx = 5
+    start_dy = 41
 
     k1 = 0
-    dx1 = 68
+    dx1 = 48
     k2 = -5.3
-    dx2 = 12
+    dx2 = 8
     pixel_threshold = 140
     para = Parallelogram(x+start_dx, y+start_dy, k1, dx1, k2, dx2)
     if check_geometry_pixels(img, para, (0, pixel_threshold, 0, pixel_threshold, 0, pixel_threshold), 50):
