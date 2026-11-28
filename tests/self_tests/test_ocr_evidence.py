@@ -143,7 +143,7 @@ class OcrEvidenceTests(unittest.TestCase):
     def test_integer_and_raw_apis_do_not_duplicate_nested_calls(self):
         self.assertEqual(self.ocr.recognize_int(self.baas, (10, 10, 100, 40), 'Count'), 123)
         result = self.ocr.get_region_raw_res(self.baas.latest_img_array, (10, 10, 100, 40))
-        self.assertEqual(json.loads(result)['text'], '123')
+        self.assertEqual(result['text'], '123')
         self.assertEqual(self.finish()['calls'], 2)
 
 
