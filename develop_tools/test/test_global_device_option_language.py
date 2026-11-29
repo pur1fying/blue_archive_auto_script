@@ -5,10 +5,12 @@ import unittest
 from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core.Baas_thread import Baas_thread
+from core.config.config_set import ConfigSet
 from core.config.default_config import DEFAULT_CONFIG
 from core.config.generated_user_config import Config
 
@@ -400,6 +402,32 @@ class GlobalDeviceOptionLanguageTest(unittest.TestCase):
         self.assertEqual(default_data.get("global_ocr_language"), "auto")
         field_names = {f.name for f in fields(Config)}
         self.assertIn("global_ocr_language", field_names)
+
+    def test_config_set_loads_legacy_profile_without_global_ocr_language(self):
+        legacy_data = json.loads(DEFAULT_CONFIG)
+        legacy_data.pop("global_ocr_language", None)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            (Path(tmp_dir) / "config.json").write_text(
+                json.dumps(legacy_data, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            with patch.object(ConfigSet, "static_config", SimpleNamespace()):
+                config_set = ConfigSet(config_dir=tmp_dir)
+
+        self.assertEqual(config_set.config.global_ocr_language, "auto")
+
+    def test_config_set_preserves_explicit_global_ocr_language(self):
+        data = json.loads(DEFAULT_CONFIG)
+        data["global_ocr_language"] = "zh-tw"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            (Path(tmp_dir) / "config.json").write_text(
+                json.dumps(data, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            with patch.object(ConfigSet, "static_config", SimpleNamespace()):
+                config_set = ConfigSet(config_dir=tmp_dir)
+
+        self.assertEqual(config_set.config.global_ocr_language, "zh-tw")
 
 
 if __name__ == "__main__":
