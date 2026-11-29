@@ -14,7 +14,7 @@ body:
     id: script_version
     attributes:
       label: BAAS版本是否为最新 ( BAAS Version )
-      description: 在报告问题前, 请检查BAAS版本是否更新到最新, [查询方式](https://baas.wiki/usage_doc/update.html#%E5%A6%82%E4%BD%95%E6%9F%A5%E8%AF%A2%E5%BD%93%E5%89%8D%E7%89%88%E6%9C%AC)
+      description: 在报告问题前, 请检查BAAS版本是否更新到最新, [查询方式](https://baas.wiki/docs/zh/features/update/)
       options:
         - label: 是, 我已经确认BAAS版本为最新
     validations:
@@ -75,8 +75,8 @@ body:
         > [!WARNING]
         > **敏感信息提示 / Security Alert**
         > 
-        > 假如您正在使用或曾经使用过 **[推送](https://baas.wiki/usage_doc/config.html#%E6%8E%A8%E9%80%81%E8%AE%BE%E7%BD%AE)** 功能
-        > If you are using or have used the **[Push Notification](https://baas.wiki/usage_doc/config.html#%E6%8E%A8%E9%80%81%E8%AE%BE%E7%BD%AE)** feature
+        > 假如您正在使用或曾经使用过 **[推送](https://baas.wiki/docs/zh/features/maintenance/#%E6%8E%A8%E9%80%81%E9%80%9A%E7%9F%A5)** 功能
+        > If you are using or have used the **[Push Notification](https://baas.wiki/docs/zh/features/maintenance/#%E6%8E%A8%E9%80%81%E9%80%9A%E7%9F%A5)** feature
         > 
         > 在粘贴配置文件前，请务必检查并 **手动删除 / 打码** 其中的敏感信息
         > Please **redact** sensitive info before pasting
@@ -91,7 +91,7 @@ body:
     attributes:
       label: 脚本配置文件 ( Script Config )
       description: |
-        请上传或粘贴您的脚本配置文件内容（[查询配置文件方法](https://baas.wiki/usage_doc/report.html#%E5%A6%82%E4%BD%95%E6%9F%A5%E8%AF%A2%E5%AF%B9%E5%BA%94%E9%85%8D%E7%BD%AE%E6%96%87%E4%BB%B6)）
+        请上传或粘贴您的脚本配置文件内容（[查询配置文件方法](https://baas.wiki/docs/zh/reference/report-uninstall/#%E6%89%BE%E5%88%B0%E9%85%8D%E7%BD%AE%E6%96%87%E4%BB%B6)）
       placeholder: |
         请上传配置文件 / 截图 / 粘贴配置文件内容
     validations:
