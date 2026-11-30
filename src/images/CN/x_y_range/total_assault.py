@@ -13,5 +13,7 @@ x_y_range = {
     'give-up-notice': (574, 315, 706, 347),
     'win-reward-confirm': (713, 637, 832, 680),
     'total-assault-result': (539, 109, 728, 145),
-    'reach-season-highest-record': (489, 146, 812, 183)
+    'reach-season-highest-record': (489, 146, 812, 183),
+    'enter-button': (1085, 152, 1180, 202),
+    'off-season': (860, 240, 1060, 415),
 }

@@ -81,8 +81,6 @@
 ### `latest_img_array`
 - **description**: 最近一次模拟器截图的数组
 
-### `total_assault_difficulty_names`
-
 ### `button_signal`
 
 ### `update_signal`

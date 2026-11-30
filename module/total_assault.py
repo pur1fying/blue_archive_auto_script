@@ -1,422 +1,783 @@
+"""
+总力战自动化（自动推到最高难度 + 复用 BAAS 原生 co_detect / 模板 / rgb_feature / swipe_search_target_str 体系）
+
+分层结构：
+  - Layer 2 状态识别与数据读取（只读）：_get_difficulties / get_season_state / get_tickets /
+    has_unfinished_fight / _scan_unlocked_on_screen / is_formation_usable / is_sweep_available /
+    is_reward_claimable / _is_battle_speed_button_flashing
+  - Layer 3 页面导航（全由 picture.co_detect 驱动）：to_total_assault_menu / to_room_info /
+    to_formation_edit / to_total_assault_info / to_reward_tab
+  - Layer 4 原子业务动作：find_difficulty / detect_highest_unlocked_difficulty / enter_battle /
+    wait_battle_result / give_up_current_fight / fight_difficulty / finish_existing_fight /
+    sweep_difficulty / collect_rewards
+  - Layer 5 主流程编排：implement
+
+环境变量 BAAS_TA_PRACTICE_ONLY=1 时，本战以“模拟战”方式执行（不消耗挑战券、不自动爬梯/扫荡），用于零消耗联调。
+"""
+import json
+import os
+import re
 import time
 
+import cv2
 import numpy as np
 
-from core import color, picture
-from module import main_story
+from core import color, image, picture, position
+from module.main_story import set_acc, set_auto
+
+PRACTICE_ONLY = os.environ.get("BAAS_TA_PRACTICE_ONLY") == "1"
+
+# 黄色可点按钮（入场 / 出击 / 领取）RGB 范围
+_YELLOW_BTN_RGB = (235, 255, 215, 255, 40, 115)
 
 
-def implement(self):
-    self.logger.info("Total Assault is Disabled")
-    return True
-    self.to_main_page()
-    to_total_assault(self, True)
-    tickets = get_total_assault_tickets(self)
-    self.logger.info("TICKETS: " + str(tickets))
-    if tickets == 0:
-        self.logger.warning("NO TICKETS")
+# ========================================================================
+# Layer 2: 状态识别与数据读取（纯只读，无点击副作用）
+# ========================================================================
+def _get_server(self) -> str:
+    server = getattr(self, "server", None)
+    if server in ("CN", "Global", "JP"):
+        return server
+    cfg_set = getattr(self, "config_set", None)
+    mode = getattr(cfg_set, "server_mode", None)
+    if mode in ("CN", "Global", "JP"):
+        return mode
+    return "CN"
+
+
+def _get_difficulties(self) -> list:
+    """每次使用时从 static_config 读取当前服务器的总力战难度列表。"""
+    server = _get_server(self)
+    static_cfg = getattr(self, "static_config", None)
+    if static_cfg is None:
+        cfg_set = getattr(self, "config_set", None)
+        static_cfg = getattr(cfg_set, "static_config", None)
+    if static_cfg is None:
+        try:
+            from core.config.config_set import ConfigSet
+            static_cfg = ConfigSet.static_config
+        except Exception:
+            static_cfg = None
+    table = getattr(static_cfg, "total_assault_difficulties", None)
+    if not isinstance(table, dict):
+        from core.config.default_config import STATIC_DEFAULT_CONFIG
+        table = json.loads(STATIC_DEFAULT_CONFIG)["total_assault_difficulties"]
+    difficulties = table.get(server) or next(iter(table.values()), [])
+    return [str(d).upper() for d in difficulties]
+
+
+def _normalize_difficulty(text: str) -> str:
+    return re.sub(r"[^A-Z]", "", (text or "").upper())
+
+
+def _is_yellow_button(self, x: int, y: int) -> bool:
+    r0, r1, g0, g1, b0, b1 = _YELLOW_BTN_RGB
+    probes = [(x, y - 20), (x, y + 20), (x - 35, y), (x + 35, y)]
+    return any(color.rgb_in_range(self, int(px), int(py), r0, r1, g0, g1, b0, b1) for px, py in probes)
+
+
+def get_season_state(self) -> str:
+    """判定总力战菜单当前状态：'off_season'（休赛期和平状态）或 'open'（活跃赛季）。"""
+    if image.compare_image(self, "total_assault_off-season"):
+        return "off_season"
+    return "open"
+
+
+def get_tickets(self) -> int:
+    """读取当前挑战券数量；3 次单行 OCR 采样并校验 0 <= cur <= total <= 10 后取众数，失败返回 -1。"""
+    ticket_regions = {
+        "CN": (915, 105, 1010, 140),
+        "Global": (895, 105, 1030, 145),
+        "JP": (895, 105, 1030, 145),
+    }
+    region = ticket_regions[_get_server(self)]
+    seen = []
+    last_text = ""
+    for attempt in range(3):
+        if attempt > 0:
+            time.sleep(0.4)
+            self.update_screenshot_array()
+        text = self.ocr.get_region_res(
+            self,
+            region,
+            "en-us",
+            "Total Assault Tickets",
+            "0123456789/",
+            filter_score=0.2,
+        )
+        last_text = text
+        m = re.search(r"([0-9]{1,2})\s*/\s*([0-9]{1,2})", text or "")
+        if m:
+            cur, total = int(m.group(1)), int(m.group(2))
+            if 0 <= cur <= total <= 10:
+                seen.append(cur)
+    if seen:
+        return max(set(seen), key=seen.count)
+    self.logger.warning(f"Failed to recognize Total Assault tickets from OCR [{last_text}]")
+    return -1
+
+
+def has_unfinished_fight(self) -> bool:
+    """判断菜单顶行是否存在蓝色“继续入场”按钮（未打完的残局）。"""
+    if (color.rgb_in_range(self, 1105, 206, 131, 151, 218, 238, 245, 255) and
+            color.rgb_in_range(self, 1109, 252, 131, 151, 218, 238, 245, 255)):
         return True
-    maxx_name = self.config.totalForceFightDifficulty
-    self.logger.info("begin auto total assault highest difficulty: " + maxx_name)
-    total_assault_difficulty_name_dict = {"NORMAL": 0, "HARD": 1, "VERYHARD": 2, "HARDCORE": 3, "EXTREME": 4,
-                                          "INSANE": 5, "TORMENT": 6}
-    maxx = total_assault_difficulty_name_dict[maxx_name]
-    if judge_unfinished_fight(self):
-        finish_existing_total_assault_task(self)
-    pri_total_assault, y = total_assault_highest_difficulty_button_detection(self, maxx)
-    res = fight_difficulty_x(self, pri_total_assault, y)
-    max_sweepable = -1
-    if res == "NO_TICKETS":
-        tickets = 0
-    else:
-        tickets -= 1
-        while res == "WIN" and pri_total_assault != len(self.total_assault_difficulty_names) - 2 and tickets > 0 and self.flag_run:
-            max_sweepable = pri_total_assault
-            if pri_total_assault == maxx:
-                break
-            pri_total_assault += 1
-            res = fight_difficulty_x(self, pri_total_assault)
-            if res == "WIN":
-                max_sweepable = pri_total_assault
-
-        while res == "LOSE" and pri_total_assault >= 0 and tickets > 0 and self.flag_run:
-            give_up_current_fight(self)
-            pri_total_assault -= 1
-            res = fight_difficulty_x(self, pri_total_assault)
-            if res == "WIN":
-                max_sweepable = pri_total_assault
-                break
-
-    if pri_total_assault == -1:
-        self.logger.critical("打不过NORMAL, 快找爱丽丝邦邦 QAQ")
+    if (color.rgb_in_range(self, 1132, 160, 115, 160, 205, 245, 235, 255) and
+            color.rgb_in_range(self, 1132, 196, 115, 160, 205, 245, 235, 255)):
         return True
-
-    if tickets > 0 and max_sweepable != -1:
-        start_sweep(self, max_sweepable, tickets)
-
-    collect_season_reward(self)
-    collect_accumulated_point_reward(self)
-    return True
-
-
-def find_button_y(self, y):
-    self.logger.info("start FIND BUTTON FOR difficulty " + self.total_assault_difficulty_names[y])
-    target_dict = {}
-    temp = self.total_assault_difficulty_names[y].lower()
-    for i in range(0, len(temp)):
-        target_dict.setdefault(temp[i], 0)
-        target_dict[temp[i]] += 1
-    while self.flag_run:
-        res = detect_level_y(self, target_dict)
-        if res != "NOT_FOUND":
-            return res
-        self.logger.info("SWIPE DOWNWARDS")
-        self.swipe(950, 590, 950, 0, duration=0.1, post_sleep_time=1)
-        self.latest_img_array = self.get_screenshot_array()
-        res = detect_level_y(self, target_dict)
-        if res != "NOT_FOUND":
-            return res
-        self.logger.info("SWIPE UPWARDS")
-        self.swipe(950, 168, 950, 720, duration=0.1, post_sleep_time=1)
-        self.latest_img_array = self.get_screenshot_array()
-
-
-def fight_difficulty_x(self, level, y_for_x=0):
-    self.logger.info("start total force fight difficulty : " + self.total_assault_difficulty_names[level])
-    if y_for_x == 0:
-        y_for_x = find_button_y(self, level)
-    for i in range(0, 4):
-        self.logger.info("choose formation : " + str(i + 1) + " and start fight")
-        to_room_info(self, (1156, y_for_x if i == 0 else 219), True)
-        res = to_formation_edit_i(self, i, (1019, 524), True)
-        if res == "total_assault_inadequate-ticket":
-            self.logger.warning("TICKET INADEQUATE QUIT auto total assault")
-            to_total_assault(self, True)
-            return "NO_TICKETS"
-        enter_fight(self)
-        main_story.auto_fight(self, True if i == 0 else False)
-        res = get_fight_result(self)
-        to_total_assault(self, True)
-        if res == "total_assault_battle-lost-confirm":
-            self.logger.info("total force fight attempt " + str(i + 1) + " FAILED")
-        if res == "total_assault_battle-win-confirm":
-            self.logger.info("total assault auto fight SUCCEEDED")
-            return "WIN"
-    self.logger.info("4 attempts ALL FAILED")
-    return "LOSE"
-
-
-def finish_existing_total_assault_task(self):
-    self.logger.info("-- continue EXISTING fight --")
-    to_room_info(self, (1157, 219), True)
-    unable_to_fight_formation = np.full(4, False, dtype=bool)
-    for i in range(0, 4):
-        for j in range(0, 4):
-            if not unable_to_fight_formation[j]:
-                unable_to_fight_formation[j] = True
-                self.logger.info("detect formation " + str(j + 1))
-                to_formation_edit_i(self, j, (1021, 530), True)
-                if not judge_formation_usable(self):
-                    self.logger.info("FORMATION " + str(j + 1) + " UNUSABLE")
-                    break
-                self.logger.info("CONTINUE with FORMATION " + str(j + 1))
-                enter_fight(self)
-                main_story.auto_fight(self, True)
-                res = get_fight_result(self)
-                to_total_assault(self, True)
-                if res == "total_assault_battle-lost-confirm":
-                    self.logger.info("total assault FAILED")
-                if res == "total_assault_battle-win-confirm":
-                    self.logger.info("total assault auto fight SUCCEEDED")
-                    return "WIN"
-        if unable_to_fight_formation.all():
-            self.logger.info("0 USABLE FORMATION")
-            give_up_current_fight(self)
-            return "GIVE_UP_FIGHT"
-
-
-def total_assault_highest_difficulty_button_judgement(button_detected):
-    if button_detected[len(button_detected) - 1][0]:
-        return len(button_detected) - 1
-    for i in range(0, len(button_detected) - 1):
-        if button_detected[i][0] and button_detected[i + 1][1]:
-            return i
-    return "NOT_FOUND"
-
-
-def total_assault_highest_difficulty_button_detection(self, maxx):
-    self.logger.info("detect HIGHEST UNLOCK LEVEL")
-    button_detected = np.full([len(self.total_assault_difficulty_names), 2], False, dtype=bool)
-    character_dict = []
-    for i in range(0, len(self.total_assault_difficulty_names)):
-        temp = self.total_assault_difficulty_names[i].lower()
-        character_dict.append({})
-        for j in range(0, len(temp)):
-            character_dict[i].setdefault(temp[j], 0)
-            character_dict[i][temp[j]] += 1
-    for try_cnt in range(0, 3):
-        res, button_detected = one_detect(self, button_detected, maxx, character_dict)
-        if res != "NOT_FOUND":
-            return res
-        self.logger.info("SWIPE DOWNWARDS")
-        self.swipe(950, 590, 950, 0, duration=0.1, post_sleep_time=1)
-        self.latest_img_array = self.get_screenshot_array()
-        res, button_detected = one_detect(self, button_detected, maxx, character_dict)
-        if res != "NOT_FOUND":
-            return res
-        if try_cnt != 3:
-            self.logger.info("SWIPE UPWARDS")
-            self.swipe(950, 168, 950, 720, duration=0.1, post_sleep_time=1)
-            self.latest_img_array = self.get_screenshot_array()
-
-
-def judge_unfinished_fight(self):
-    if color.rgb_in_range(self, 1105, 206, 131, 151, 218, 238, 245, 255) and color.rgb_in_range(
-        self.latest_img_array, 1109, 252, 131, 151, 218, 238, 245, 255):
-        return True
-    self.logger.info("NO UNFINISHED FIGHT")
     return False
 
 
-def collect_accumulated_point_reward(self):
-    self.logger.info("collect accumulated point reward")
-    to_total_assault_info(self, False)
-    rgb_possibles = {
-        'total_assault_rank_info': (928, 162),
-        'total_assault_accumulated_point_reward': (241, 238),
-        'reward_acquired': (640, 100),
-    }
-    rgb_ends = "total_assault_rank_reward"
-    picture.co_detect(self, rgb_ends, rgb_possibles, None, None, True)
-    judge_and_collect_reward(self)
+def _difficulty_search_area(self) -> tuple:
+    # 下沿限制在底栏“奖励信息”上方，避免点到半截裁切按钮或误触底栏
+    return (1000, 120, 1215, 600) if _get_server(self) == "CN" else (1000, 120, 1215, 585)
 
 
-def collect_season_reward(self):
-    self.logger.info("collect season reward")
-    to_total_assault_info(self, True)
-    rgb_possibles = {
-        'total_assault_rank_info': (928, 162),
-        'total_assault_rank_reward': (241, 311),
-        'reward_acquired': (640, 100),
-    }
-    rgb_ends = "total_assault_accumulated_point_reward"
-    picture.co_detect(self, rgb_ends, rgb_possibles, None, None, True)
-    judge_and_collect_reward(self)
+def _find_enter_button_positions(self, search_area) -> list:
+    """返回 search_area 内所有黄色已解锁入场按钮的模板左上角 [(x, y), ...]（按 y 升序）。"""
+    ident = getattr(self, "identifier", None)
+    if ident and "total_assault_enter-button" in position.image_dic.get(ident, {}):
+        positions = image.get_image_all_appear_position(
+            self,
+            "total_assault_enter-button",
+            search_area=search_area,
+            threshold=0.8,
+            rgb_diff=20,
+        )
+        positions.sort(key=lambda p: p[1])
+        return positions
+
+    # 兜底（如尚未采集 enter-button 模板的服务器）：按黄色按钮连通域定位等效左上角
+    roi = image.resize_ss_image(self, search_area)
+    r0, r1, g0, g1, b0, b1 = _YELLOW_BTN_RGB
+    mask = (
+        (roi[:, :, 2] >= r0) & (roi[:, :, 2] <= r1) &
+        (roi[:, :, 1] >= g0) & (roi[:, :, 1] <= g1) &
+        (roi[:, :, 0] >= b0) & (roi[:, :, 0] <= b1)
+    ).astype(np.uint8)
+    num, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
+    positions = []
+    for i in range(1, num):
+        _, _, w, h, area = stats[i]
+        if w >= 60 and h >= 30 and area >= 1500:
+            cx = int(round(centroids[i][0] + search_area[0]))
+            cy = int(round(centroids[i][1] + search_area[1]))
+            positions.append((cx - 47, cy - 25))
+    positions.sort(key=lambda p: p[1])
+    return positions
 
 
-def judge_and_collect_reward(self):
-    if color.rgb_in_range(self, 962, 558, 213, 233, 213, 233, 213, 233):
-        self.logger.info("need not collect")
+def _scan_unlocked_on_screen(self) -> list:
+    """扫描当前视野内所有已解锁（黄色按钮）难度行，返回 [(diff_idx, (btn_cx, btn_cy)), ...]。"""
+    difficulties = _get_difficulties(self)
+    search_area = _difficulty_search_area(self)
+    positions = _find_enter_button_positions(self, search_area)
+    rows = []
+    seen = set()
+    for p in positions:
+        ocr_region = (
+            max(0, p[0] - 360),
+            max(0, p[1] - 28),
+            min(1280, p[0] - 180),
+            min(720, p[1] + 12),
+        )
+        if ocr_region[2] <= ocr_region[0] or ocr_region[3] <= ocr_region[1]:
+            continue
+        raw = self.ocr.get_region_res(
+            self,
+            ocr_region,
+            "en-us",
+            "Total Assault Difficulty",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+            filter_score=0.2,
+        )
+        norm = _normalize_difficulty(raw)
+        if norm in difficulties:
+            idx = difficulties.index(norm)
+            if idx not in seen:
+                seen.add(idx)
+                rows.append((idx, (p[0] + 47, p[1] + 25)))
+    return rows
+
+
+def is_formation_usable(self) -> bool:
+    """编队页判定当前选中编队是否可出战：右下角出击按钮为黄色即表示无已参战学生且非空队。"""
+    sortie_pos = (1206, 653) if _get_server(self) == "CN" else (1180, 658)
+    return _is_yellow_button(self, sortie_pos[0], sortie_pos[1])
+
+
+def is_sweep_available(self) -> bool:
+    """房间详情页判定扫荡是否已解锁：未解锁时右侧扫荡区被深灰半透明遮罩覆盖。"""
+    # 检查右侧扫荡区空白背景处（避开文字与按钮）是否明亮未被暗遮罩盖住
+    bright_bg = (
+        color.rgb_in_range(self, 770, 415, 175, 255, 175, 255, 175, 255) and
+        color.rgb_in_range(self, 1090, 415, 175, 255, 175, 255, 175, 255)
+    )
+    if not bright_bg:
         return False
-    self.logger.info("collect")
-    self.click(1054, 580, duration=1, wait_over=True)
-
-
-def to_total_assault(self, skip_first_screenshot):
-    rgb_possibles = {"main_page": (1193, 572)}
-    totalAssaultIconLocation = {
-        'CN': (922, 447),
-        'Global': (922, 447),
-        'JP': (879, 441),
-    }
-    img_possibles = {
-        "main_page_bus": totalAssaultIconLocation[self.server],
-        "total_assault_battle-lost-confirm": (640, 636),
-        "total_assault_battle-win-confirm": (1144, 649),
-        "total_assault_room-info": (1123, 168),
-        'total_assault_inadequate-ticket': (886, 162),
-        'total_assault_edit-force': (62, 38),
-        'total_assault_total-assault-result': (640, 568),
-        'total_assault_win-reward-confirm': (772, 659),
-        "total_assault_reach-season-highest-record":(640, 528),
-        "normal_task_sweep-complete": (643, 585),
-        'normal_task_skip-sweep-complete': (643, 506),
-    }
-    img_ends = "total_assault_menu"
-    img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
-    picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot)
-
-
-def to_room_info(self, lo, skip_first_screenshot):
-    img_possibles = {"total_assault_menu": lo}
-    img_ends = "total_assault_room-info"
-    picture.co_detect(self, None, None, img_ends, img_possibles, skip_first_screenshot)
-
-
-def to_total_assault_info(self, skip_first_screenshot):
-    img_possibles = {"total_assault_menu": (1174, 636)}
-    img_ends = "total_assault_total-assault-info"
-    picture.co_detect(self, None, None, img_ends, img_possibles, skip_first_screenshot)
-
-
-def to_formation_edit_i(self, i, lo, skip_first_screenshot=False):
-    loy = [195, 275, 354, 423]
-    y = loy[i]
-    rgb_ends = "formation_edit" + str(i + 1)
-    rgb_possibles = {
-        "formation_edit1": (74, y),
-        "formation_edit2": (74, y),
-        "formation_edit3": (74, y),
-        "formation_edit4": (74, y),
-    }
-    rgb_possibles.pop("formation_edit" + str(i + 1))
-    img_ends = "total_assault_inadequate-ticket"
-    img_possibles = {"total_assault_room-info": lo}
-    return picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot)
-
-
-def judge_formation_usable(self):
-    regions = [(223, 432, 1087, 461), (283, 674, 376, 696), (634, 674, 727, 696)]
-    word = {
-        'CN': ['无', '法', '作', '战'],
-        'Global': ['u', 'n', 'u', 's', 'a', 'b', 'l', 'e'],
-        'JP': ['参', '加', '不', '可'],
-    }
-    mode = {
-        'CN': 'CN',
-        'Global': 'Global',
-        'JP': 'CN',
-    }
-    for k in range(0, 3):
-        time.sleep(1)
-        self.latest_img_array = self.get_screenshot_array()
-        for region in regions:
-            ocr_res = self.ocr.get_region_res(self.latest_img_array, region, mode[self.server], self.ratio)
-            cnt = 0
-            for j in range(0, len(ocr_res)):
-                if ocr_res[j].lower() in word[self.server]:
-                    cnt += 1
-            if cnt >= len(word[self.server]) / 2:
-                return False
+    # 同时确认开始扫荡按钮不为纯灰禁用态
+    btn_y = 395 if _get_server(self) == "CN" else 384
+    if color.rgb_in_range(self, 860, btn_y, 180, 235, 180, 235, 180, 235):
+        return False
     return True
 
 
-def get_total_assault_tickets(self):
-    region = (943, 111, 979, 135)
-    res = self.ocr.get_region_res(self.latest_img_array, region, 'Global', self.ratio)
-    if res[0].isdigit():
-        return int(res[0])
-    return 3
+def is_reward_claimable(self) -> bool:
+    """奖励子页判定领取按钮 (1060, 570) 是否为黄色可领取状态。"""
+    return _is_yellow_button(self, 1060, 570)
 
 
-def calc_acc(dict1, dict2):
-    judge = 0
-    cnt = 0
-    temp = dict2.copy()
-    for key in dict1:
-        cnt += dict1[key]
-        if key in temp:
-            judge += temp[key]
-            temp[key] -= dict1[key]
-    for key in temp:
-        judge -= abs(temp[key])
-    return judge / cnt
+def _is_battle_speed_button_flashing(self) -> bool:
+    """开局演出期间倍速按钮中心 (1215, 625) 会闪纯白，防止 set_acc() 把 3x 误判为 1x。"""
+    return color.rgb_in_range(self, 1215, 625, 245, 255, 245, 255, 245, 255)
 
 
-def one_detect(self, button_detected, maxx, character_dict):
-    name = ["BRIGHT", "GREY"]
-    region = (661, 161, 833, 608)
-    y = np.zeros(len(self.total_assault_difficulty_names), dtype=int)
-    ocr_res = self.ocr.get_region_raw_res(self.latest_img_array, region, "Global", self.ratio)
-    for i in range(0, len(button_detected)):
-        if button_detected[i].any():
-            continue
-        for j in range(0, len(ocr_res)):
-            text = ocr_res[j]["text"].lower()
-            text_dict = {}
-            acc = []
-            for k in range(0, len(text)):
-                text_dict.setdefault(text[k], 0)
-                text_dict[text[k]] += 1
-            for k in range(0, len(button_detected)):
-                acc.append(calc_acc(character_dict[k], text_dict))
-            maximum_acc_index = acc.index(max(acc))
-            if acc[maximum_acc_index] > 0.8 and (not button_detected[maximum_acc_index].any()):
-                temp = 1
-                y[maximum_acc_index] = int(ocr_res[j]["position"][3][1]/self.ratio) + region[1]
-                if color.rgb_in_range(self, 1163, y[maximum_acc_index], 235, 255, 223, 243, 65, 85):
-                    temp = 0
-                self.logger.info("find " + self.total_assault_difficulty_names[maximum_acc_index].upper() + " " + name[
-                    temp] + " button")
-                if maximum_acc_index >= maxx and temp == 0:
-                    return (maxx, y[maxx]), button_detected
-                button_detected[maximum_acc_index][temp] = True
-                t = total_assault_highest_difficulty_button_judgement(button_detected)
-                if isinstance(t, int):
-                    return (t, y[t]), button_detected
-    return "NOT_FOUND", button_detected
+# ========================================================================
+# Layer 3: 页面导航层（全部由 picture.co_detect 驱动，坐标就地内联）
+# ========================================================================
+def to_total_assault_menu(self, skip_first_screenshot=False):
+    """从主页/业务区/房间/编队/奖励弹窗/各层结算弹窗统一回到 total_assault_menu。"""
+    server = _get_server(self)
+    bus_pos = {
+        "CN": (1195, 576),
+        "Global": (1200, 635),
+        "JP": (1200, 635),
+    }[server]
+    ta_card_pos = {
+        "CN": (893, 415),
+        "Global": (910, 405),
+        "JP": (910, 405),
+    }[server]
+    room_close_pos = {
+        "CN": (1176, 102),
+        "Global": (1139, 136),
+        "JP": (1139, 136),
+    }[server]
+
+    rgb_possibles = {
+        "main_page": bus_pos,
+        "reward_acquired": (640, 100),
+    }
+    # 结算弹窗按流程倒序排在 battle-win-confirm / fight-confirm 之前，防止底层标题残留误触发
+    img_possibles = {
+        "main_page_bus": ta_card_pos,
+        "total_assault_room-info": room_close_pos,
+        "total_assault_edit-force": (62, 38),
+        "total_assault_total-assault-info": (1165, 107),
+        "total_assault_inadequate-ticket": (886, 162),
+        "total_assault_reach-season-highest-record": (640, 518),
+        "total_assault_total-assault-result": (640, 565),
+        "total_assault_win-reward-confirm": (765, 659),
+        "normal_task_prize-confirm": (765, 659),
+        "normal_task_sweep-complete": (643, 585),
+        "normal_task_skip-sweep-complete": (643, 506),
+        "total_assault_battle-win-confirm": (1168, 659),
+        "normal_task_fight-confirm": (1168, 659),
+        "total_assault_battle-lost-confirm": (640, 658),
+        "normal_task_fail-confirm": (640, 658),
+    }
+    img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[server])
+    picture.co_detect(self, None, rgb_possibles, "total_assault_menu", img_possibles, skip_first_screenshot)
+
+
+def to_room_info(self, enter_pos, skip_first_screenshot=False):
+    """点击指定难度入场按钮 enter_pos，从总力战菜单进入房间详情弹窗。"""
+    img_possibles = {"total_assault_menu": enter_pos}
+    picture.co_detect(self, None, None, "total_assault_room-info", img_possibles, skip_first_screenshot)
+
+
+def to_formation_edit(self, formation: int, practice=False, skip_first_screenshot=False) -> str:
+    """从房间详情进入编队页并切至目标编队 1~4；返回 'ok' 或 'no_ticket'。"""
+    server = _get_server(self)
+    tab_x = 82 if server == "CN" else 75
+    tab_y = {
+        "CN": {1: 185, 2: 265, 3: 357, 4: 442},
+        "Global": {1: 188, 2: 267, 3: 346, 4: 425},
+        "JP": {1: 188, 2: 267, 3: 346, 4: 425},
+    }[server]
+    formation = formation if formation in tab_y else 1
+    enter_btn = (808, 524) if practice else (1013, 523)
+
+    rgb_end = f"formation_edit{formation}"
+    rgb_possibles = {
+        f"formation_edit{i}": (tab_x, tab_y[formation])
+        for i in (1, 2, 3, 4)
+        if i != formation
+    }
+    img_possibles = {"total_assault_room-info": enter_btn}
+    res = picture.co_detect(
+        self,
+        rgb_ends=rgb_end,
+        rgb_reactions=rgb_possibles,
+        img_ends="total_assault_inadequate-ticket",
+        img_reactions=img_possibles,
+        skip_first_screenshot=skip_first_screenshot,
+    )
+    return "no_ticket" if res == "total_assault_inadequate-ticket" else "ok"
+
+
+def to_total_assault_info(self, skip_first_screenshot=False):
+    """从总力战菜单打开奖励信息弹窗。"""
+    img_possibles = {"total_assault_menu": (1189, 657)}
+    picture.co_detect(
+        self,
+        rgb_ends="total_assault_rank_info",
+        img_ends="total_assault_total-assault-info",
+        img_reactions=img_possibles,
+        skip_first_screenshot=skip_first_screenshot,
+    )
+
+
+def to_reward_tab(self, tab_rgb_end: str, skip_first_screenshot=False):
+    """在奖励信息弹窗内切至指定奖励子标签（total_assault_rank_reward / total_assault_accumulated_point_reward）。"""
+    rgb_possibles = {
+        "total_assault_rank_info": (928, 162),
+        "total_assault_rank_reward": (241, 311),
+        "total_assault_accumulated_point_reward": (241, 238),
+        "reward_acquired": (640, 100),
+    }
+    rgb_possibles.pop(tab_rgb_end, None)
+    picture.co_detect(self, tab_rgb_end, rgb_possibles, None, None, skip_first_screenshot)
+
+
+# ========================================================================
+# Layer 4: 原子业务动作层
+# ========================================================================
+def find_difficulty(self, difficulty_key: str, max_swipe=6):
+    """直接复用 core.image.swipe_search_target_str() 查找目标已解锁难度，返回按钮中心 (bx, by) 或 None。"""
+    difficulties = _get_difficulties(self)
+    difficulty_key = str(difficulty_key).upper()
+    if difficulty_key not in difficulties:
+        self.logger.warning(f"Unknown Total Assault difficulty: {difficulty_key}")
+        return None
+    target_idx = difficulties.index(difficulty_key)
+    search_area = _difficulty_search_area(self)
+
+    ident = getattr(self, "identifier", None)
+    if ident and "total_assault_enter-button" in position.image_dic.get(ident, {}):
+        pos = image.swipe_search_target_str(
+            self=self,
+            name="total_assault_enter-button",
+            search_area=search_area,
+            threshold=0.8,
+            possible_strs=difficulties,
+            target_str_index=target_idx,
+            swipe_params=(950, 580, 950, 310, 0.3, 1.0),
+            ocr_language="en-us",
+            ocr_region_offsets=(-360, -28, 180, 40),
+            ocr_str_replace_func=_normalize_difficulty,
+            max_swipe_times=max_swipe,
+            ocr_candidates="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+            ocr_filter_score=0.2,
+            rgb_diff=20,
+        )
+        if not pos:
+            return None
+        return (pos[0] + 47, pos[1] + 25)
+
+    # 模板未就绪时的兜底搜索（与 swipe_search_target_str 同逻辑）
+    for attempt in range(max_swipe):
+        if attempt > 0:
+            self.update_screenshot_array()
+        rows = _scan_unlocked_on_screen(self)
+        for idx, center in rows:
+            if idx == target_idx:
+                return center
+        if rows and target_idx < min(r[0] for r in rows):
+            self.swipe(950, 310, 950, 580, duration=0.3, post_sleep_time=1.0)
+        else:
+            self.swipe(950, 580, 950, 310, duration=0.3, post_sleep_time=1.0)
+    return None
+
+
+def detect_highest_unlocked_difficulty(self, maxx_idx: int):
+    """探测 <= maxx_idx 的当前最高已解锁难度，返回 (best_idx, button_center_or_None)。"""
+    self.logger.info(f"Detect highest unlocked Total Assault difficulty <= index {maxx_idx}")
+    best_idx = -1
+    best_pos = None
+
+    def _update_from_screen():
+        nonlocal best_idx, best_pos
+        rows = _scan_unlocked_on_screen(self)
+        progressed = False
+        for idx, center in rows:
+            if idx == maxx_idx:
+                best_idx, best_pos = idx, center
+                return rows, True, True
+            if idx < maxx_idx and idx > best_idx:
+                best_idx, best_pos = idx, center
+                progressed = True
+        return rows, False, progressed
+
+    rows, hit_max, _ = _update_from_screen()
+    if hit_max:
+        return best_idx, best_pos
+
+    # 若当前视野停在比 maxx_idx 更靠下的位置（或全未解锁），先向上滑回可见已解锁区域
+    if (not rows) or (min(r[0] for r in rows) > maxx_idx):
+        for _ in range(3):
+            self.swipe(950, 310, 950, 580, duration=0.3, post_sleep_time=1.0)
+            self.update_screenshot_array()
+            rows, hit_max, _ = _update_from_screen()
+            if hit_max:
+                return best_idx, best_pos
+            if rows and min(r[0] for r in rows) <= maxx_idx:
+                break
+
+    # 向下滑寻找更高的已解锁难度，一旦无新进展（进入未解锁区）立即停止
+    for _ in range(3):
+        if best_idx >= maxx_idx:
+            break
+        prev_best = best_idx
+        self.swipe(950, 580, 950, 310, duration=0.3, post_sleep_time=1.0)
+        self.update_screenshot_array()
+        rows, hit_max, progressed = _update_from_screen()
+        if hit_max:
+            return best_idx, best_pos
+        if not progressed and best_idx == prev_best:
+            # 滑过头离开 best_idx 所在屏时，把 best_pos 置空交由 find_difficulty 精准定位
+            if not any(idx == best_idx for idx, _ in rows):
+                best_pos = None
+            break
+
+    return best_idx, best_pos
+
+
+def enter_battle(self) -> str:
+    """从编队页点击出击进入战斗，统一处理用券确认、跳过提示与剧情。"""
+    sortie_pos = (1206, 653) if _get_server(self) == "CN" else (1180, 658)
+    rgb_possibles = {f"formation_edit{i}": sortie_pos for i in (1, 2, 3, 4)}
+    img_possibles = {
+        "total_assault_edit-force": sortie_pos,
+        "total_assault_use-ticket-notice": (767, 498),
+        "total_assault_enter-fight-without-further-editing-notice": (767, 498),
+        "main_page_skip-notice": (769, 503),
+        "plot_menu": (1202, 37),
+        "plot_skip-plot-button": (1208, 116),
+        "plot_skip-plot-notice": (770, 519),
+    }
+    img_ends = [
+        "total_assault_battle-win-confirm",
+        "normal_task_fight-confirm",
+        "total_assault_battle-lost-confirm",
+        "normal_task_fail-confirm",
+    ]
+    return picture.co_detect(
+        self,
+        rgb_ends="fighting_feature",
+        rgb_reactions=rgb_possibles,
+        img_ends=img_ends,
+        img_reactions=img_possibles,
+        skip_first_screenshot=True,
+        tentative_click=True,
+        tentative_x=640,
+        tentative_y=360,
+        max_fail_cnt=5,
+    )
+
+
+def wait_battle_result(self, entered_state: str) -> str:
+    """开启 3 倍速与 AUTO（复用 main_story.set_acc/set_auto），并等待胜负结算模板。"""
+    win_ends = ("total_assault_battle-win-confirm", "normal_task_fight-confirm")
+    lose_ends = ("total_assault_battle-lost-confirm", "normal_task_fail-confirm")
+
+    if entered_state in win_ends:
+        return "win"
+    if entered_state in lose_ends:
+        return "lose"
+
+    if entered_state == "fighting_feature":
+        for _ in range(4):
+            self.update_screenshot_array()
+            if not _is_battle_speed_button_flashing(self):
+                break
+            time.sleep(0.5)
+        if not _is_battle_speed_button_flashing(self):
+            set_acc(self)
+        set_auto(self)
+
+    rgb_possibles = {"fighting_feature": (-1, -1)}
+    img_possibles = {"main_page_skip-notice": (769, 503)}
+    res = picture.co_detect(
+        self,
+        rgb_reactions=rgb_possibles,
+        img_ends=list(win_ends + lose_ends),
+        img_reactions=img_possibles,
+        skip_first_screenshot=True,
+        tentative_click=True,
+        tentative_x=640,
+        tentative_y=360,
+        max_fail_cnt=5,
+    )
+    return "win" if res in win_ends else "lose"
 
 
 def give_up_current_fight(self):
-    self.logger.info("give up current fight")
-    to_room_info(self, (1157, 219), True)
+    """放弃顶部正在进行中的残局战斗并返回总力战菜单。"""
+    self.logger.info("Give up current Total Assault fight")
+    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+    to_room_info(self, ongoing_btn, skip_first_screenshot=True)
     img_possibles = {
         "total_assault_room-info": (821, 522),
         "total_assault_give-up-notice": (766, 501),
     }
-    img_ends = "total_assault_menu"
-    picture.co_detect(self, None, None, img_ends, img_possibles, True)
+    picture.co_detect(self, None, None, "total_assault_menu", img_possibles, skip_first_screenshot=True)
 
 
-def detect_level_y(self, target_dict):
-    region = (661, 161, 833, 608)
-    ocr_res = self.ocr.get_region_raw_res(self.latest_img_array, region, "Global", self.ratio)
-    for i in range(0, len(ocr_res)):
-        temp = ocr_res[i]["text"].lower()
-        ocr_dict = {}
-        for j in range(0, len(temp)):
-            ocr_dict.setdefault(temp[j], 0)
-            ocr_dict[temp[j]] += 1
-        acc = calc_acc(target_dict, ocr_dict)
-        if acc > 0.8:
-            return int(ocr_res[i]["position"][3][1]) + region[1]
-    return "NOT_FOUND"
+def _get_team_order(self) -> list:
+    try:
+        preferred = int(getattr(self.config, "totalForceFightFormation", "1"))
+    except (TypeError, ValueError):
+        preferred = 1
+    if preferred not in (1, 2, 3, 4):
+        preferred = 1
+    return [preferred] + [i for i in (1, 2, 3, 4) if i != preferred]
 
 
-def enter_fight(self):
-    img_possibles = {
-        "total_assault_enter-fight-without-further-editing-notice": (767, 498),
-        "total_assault_use-ticket-notice": (767, 498),
-        "total_assault_edit-force": (1159, 654),
-        'plot_menu': (1202, 37),
-        'plot_skip-plot-button': (1208, 116),
-        'plot_skip-plot-notice': (770, 519),
-    }
-    rgb_ends = 'fighting_feature'
-    rgb_possibles = {
-        "formation_edit1": (1159, 654),
-        "formation_edit2": (1159, 654),
-        "formation_edit3": (1159, 654),
-        "formation_edit4": (1159, 654),
-    }
-    picture.co_detect(self, rgb_ends, rgb_possibles, None, img_possibles, True)
+def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_order=None) -> str:
+    """攻打指定难度 level_idx（支持 1~4 队依次接力），返回 'win' / 'lose' / 'no_ticket' / 'not_found'。"""
+    difficulties = _get_difficulties(self)
+    if not (0 <= level_idx < len(difficulties)):
+        return "not_found"
+    diff_name = difficulties[level_idx]
+    self.logger.info(f"Start Total Assault fight: {diff_name}" + (" (practice)" if practice else ""))
+
+    teams = list(team_order) if team_order else _get_team_order(self)
+    if practice:
+        teams = teams[:1]
+
+    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+    attempted = False
+    for step, team_id in enumerate(teams):
+        if attempted:
+            btn_pos = ongoing_btn
+        else:
+            btn_pos = enter_pos if (step == 0 and enter_pos is not None) else find_difficulty(self, diff_name)
+            if btn_pos is None:
+                self.logger.warning(f"Difficulty {diff_name} not unlocked or not found")
+                return "not_found"
+
+        self.logger.info(f"Select formation {team_id} for {diff_name}")
+        to_room_info(self, btn_pos, skip_first_screenshot=(step == 0 and enter_pos is not None))
+        if to_formation_edit(self, team_id, practice=practice, skip_first_screenshot=True) == "no_ticket":
+            self.logger.warning("Inadequate Total Assault ticket")
+            to_total_assault_menu(self, skip_first_screenshot=True)
+            return "no_ticket"
+
+        if not is_formation_usable(self):
+            self.logger.info(f"Formation {team_id} unusable, skip")
+            to_total_assault_menu(self, skip_first_screenshot=True)
+            continue
+
+        attempted = True
+        entered = enter_battle(self)
+        result = wait_battle_result(self, entered)
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        if result == "win":
+            self.logger.info(f"Total Assault {diff_name} SUCCEEDED (formation {team_id})")
+            return "win"
+        self.logger.info(f"Total Assault {diff_name} formation {team_id} FAILED")
+
+    return "lose" if attempted else "not_found"
 
 
-def get_fight_result(self):
-    img_ends = [
-        "total_assault_battle-lost-confirm",
-        "total_assault_battle-win-confirm"
-    ]
-    return picture.co_detect(self, None, None, img_ends)
+def finish_existing_fight(self, team_order=None) -> str:
+    """续打进菜单时已存在的未完成残局：有可用队则补刀，全部不可用或仍未赢则放弃残局。"""
+    self.logger.info("Continue existing unfinished Total Assault fight")
+    teams = list(team_order) if team_order else _get_team_order(self)
+    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+
+    for team_id in teams:
+        to_room_info(self, ongoing_btn, skip_first_screenshot=False)
+        if to_formation_edit(self, team_id, practice=False, skip_first_screenshot=True) == "no_ticket":
+            to_total_assault_menu(self, skip_first_screenshot=True)
+            return "give_up"
+        if not is_formation_usable(self):
+            self.logger.info(f"Existing fight: formation {team_id} unusable")
+            to_total_assault_menu(self, skip_first_screenshot=True)
+            continue
+        entered = enter_battle(self)
+        result = wait_battle_result(self, entered)
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        if result == "win":
+            self.logger.info("Existing Total Assault fight SUCCEEDED")
+            return "win"
+
+    give_up_current_fight(self)
+    return "give_up"
 
 
-def start_sweep(self, pri_total_assault, tickets):
-    self.logger.info("SWEEP :" + str(pri_total_assault) + " " + str(tickets) + " times")
-    y = find_button_y(self, pri_total_assault)
-    to_room_info(self, (1157, y), True)
-    if tickets >= 2:
-        self.click(1069, 297, wait_over=True,  duration=0.1, count=tickets-1)
-    img_ends = [
-        "total_assault_inadequate-ticket",
-        "normal_task_start-sweep-notice",
-    ]
-    img_possibles = {"total_assault_room-info": (941, 411)}
-    res = picture.co_detect(self, None, None, img_ends, img_possibles, True)
-    if res != "total_assault_inadequate-ticket":
-        img_ends = [
-            "normal_task_skip-sweep-complete",
-            "normal_task_sweep-complete",
-        ]
-        img_possibles = {"normal_task_start-sweep-notice": (765, 501)}
-        picture.co_detect(self, None,None, img_ends, img_possibles, True)
-    to_total_assault(self, True)
+def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
+    """对已打通难度 level_idx 执行一轮快速战斗/扫荡，返回 'ok' / 'unavailable' / 'no_ticket' / 'not_found'。"""
+    difficulties = _get_difficulties(self)
+    if not (0 <= level_idx < len(difficulties)):
+        return "not_found"
+    diff_name = difficulties[level_idx]
+    self.logger.info(f"Sweep Total Assault {diff_name} x{tickets}")
+
+    btn_pos = find_difficulty(self, diff_name)
+    if btn_pos is None:
+        return "not_found"
+    to_room_info(self, btn_pos, skip_first_screenshot=False)
+
+    if not is_sweep_available(self):
+        self.logger.warning(f"Sweep unavailable for {diff_name}")
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        return "unavailable"
+
+    server = _get_server(self)
+    plus_pos = (1022, 300) if server == "CN" else (1015, 290)
+    start_sweep_pos = (938, 395) if server == "CN" else (938, 384)
+
+    clicks = min(max(0, int(tickets) - 1), 6)
+    if clicks > 0:
+        self.click(plus_pos[0], plus_pos[1], count=clicks, duration=0.2, wait_over=True)
+
+    res = picture.co_detect(
+        self,
+        img_ends=["total_assault_inadequate-ticket", "normal_task_start-sweep-notice"],
+        img_reactions={"total_assault_room-info": start_sweep_pos},
+        skip_first_screenshot=True,
+    )
+    if res == "total_assault_inadequate-ticket":
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        return "no_ticket"
+
+    picture.co_detect(
+        self,
+        img_ends=["normal_task_sweep-complete", "normal_task_skip-sweep-complete"],
+        img_reactions={"normal_task_start-sweep-notice": (765, 501)},
+        skip_first_screenshot=True,
+    )
+    # 统一由 to_total_assault_menu 清掉扫荡完成 / 奖励 / 可能弹出的总力战结果与最高纪录 / 房间详情
+    to_total_assault_menu(self, skip_first_screenshot=True)
+    return "ok"
+
+
+def collect_rewards(self) -> int:
+    """检查并领取总力战排名奖励与累计排名积分奖励，返回领取项数。"""
+    to_total_assault_menu(self, skip_first_screenshot=False)
+    to_total_assault_info(self, skip_first_screenshot=True)
+
+    claimed = 0
+    for tab_rgb, label in (
+        ("total_assault_rank_reward", "Rank Reward"),
+        ("total_assault_accumulated_point_reward", "Accumulated Point Reward"),
+    ):
+        to_reward_tab(self, tab_rgb, skip_first_screenshot=True)
+        if not is_reward_claimable(self):
+            self.logger.info(f"{label}: not claimable, skip")
+            continue
+        self.logger.info(f"{label}: claimable, claiming")
+        self.click(1060, 570, duration=0.8, wait_over=True)
+        # 确认领奖弹窗直到返回当前奖励子页
+        to_reward_tab(self, tab_rgb, skip_first_screenshot=False)
+        claimed += 1
+
+    to_total_assault_menu(self, skip_first_screenshot=True)
+    self.logger.info(f"Total Assault rewards collected: {claimed}")
+    return claimed
+
+
+# ========================================================================
+# Layer 5: 主流程编排层
+# ========================================================================
+def implement(self) -> bool:
+    difficulties = _get_difficulties(self)
+    maxx_name = str(self.config.totalForceFightDifficulty).upper()
+    if maxx_name not in difficulties:
+        fallback = difficulties[0] if difficulties else "NORMAL"
+        self.logger.warning(f"Unknown Total Assault difficulty [{maxx_name}], fallback to [{fallback}]")
+        maxx_name = fallback
+    maxx_idx = difficulties.index(maxx_name)
+
+    auto_fight = bool(getattr(self.config, "totalForceFightAutoFight", True))
+    enable_sweep = bool(getattr(self.config, "totalForceFightEnableSweep", True))
+    team_order = _get_team_order(self)
+
+    self.logger.info(
+        f"Total Assault start [{_get_server(self)}] max_difficulty={maxx_name}, "
+        f"team_order={team_order}, auto_fight={auto_fight}, sweep={enable_sweep}"
+        + (", PRACTICE_ONLY" if PRACTICE_ONLY else "")
+    )
+
+    self.to_main_page()
+    to_total_assault_menu(self, skip_first_screenshot=True)
+
+    if get_season_state(self) == "off_season":
+        self.logger.info("Total Assault is currently off-season; check past rewards and exit")
+        collect_rewards(self)
+        return True
+
+    tickets = get_tickets(self)
+    self.logger.info(f"Total Assault tickets: {tickets}")
+    if tickets < 0:
+        self.logger.warning("Aborting Total Assault without spending tickets due to OCR failure")
+        return True
+    if tickets == 0:
+        collect_rewards(self)
+        return True
+
+    if has_unfinished_fight(self):
+        finish_existing_fight(self, team_order=team_order)
+        tickets = get_tickets(self)
+        if tickets <= 0:
+            collect_rewards(self)
+            return True
+
+    max_sweepable = -1
+    if auto_fight:
+        pri, pos = detect_highest_unlocked_difficulty(self, maxx_idx)
+        if pri < 0:
+            self.logger.warning("No unlocked Total Assault difficulty found")
+            collect_rewards(self)
+            return True
+
+        res = fight_difficulty(self, pri, enter_pos=pos, practice=PRACTICE_ONLY, team_order=team_order)
+        if res == "win":
+            max_sweepable = pri
+            # 自动向上逐档解锁，直到达到用户设定的最高难度上限 maxx_idx
+            while not PRACTICE_ONLY and pri < maxx_idx and self.flag_run:
+                tickets = get_tickets(self)
+                if tickets <= 0:
+                    break
+                pri += 1
+                res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
+                if res == "win":
+                    max_sweepable = pri
+                else:
+                    if res == "lose":
+                        give_up_current_fight(self)
+                    break
+        elif res == "lose" and not PRACTICE_ONLY:
+            # 起始难度未通过：放弃残局并逐档降级，直到打通某一档
+            while res == "lose" and pri > 0 and self.flag_run:
+                give_up_current_fight(self)
+                tickets = get_tickets(self)
+                if tickets <= 0:
+                    break
+                pri -= 1
+                res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
+                if res == "win":
+                    max_sweepable = pri
+                    break
+            if res == "lose":
+                give_up_current_fight(self)
+                self.logger.warning("Failed to clear even NORMAL difficulty")
+    else:
+        # 仅扫荡模式：尝试扫荡 <= maxx_idx 的最高已解锁难度
+        pri, _ = detect_highest_unlocked_difficulty(self, maxx_idx)
+        max_sweepable = pri
+
+    if enable_sweep and not PRACTICE_ONLY and max_sweepable >= 0 and tickets > 0:
+        for _ in range(3):
+            tickets = get_tickets(self)
+            if tickets <= 0:
+                break
+            sweep_res = sweep_difficulty(self, max_sweepable, tickets)
+            if sweep_res != "ok":
+                break
+
+    collect_rewards(self)
+    self.logger.info("Total Assault task finished")
+    return True

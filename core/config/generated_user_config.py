@@ -30,6 +30,9 @@ class Config:
     last_refresh_config_time: str
     alreadyCreateTime: str
     totalForceFightDifficulty: str
+    totalForceFightFormation: str
+    totalForceFightAutoFight: bool
+    totalForceFightEnableSweep: bool
     hardPriority: str
     unfinished_hard_tasks: list
     mainlinePriority: str

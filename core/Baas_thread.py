@@ -104,7 +104,6 @@ class Baas_thread:
         self.logger = utils.Logger(logger_signal)
         self.last_refresh_u2_time = 0
         self.latest_img_array = None
-        self.total_assault_difficulty_names = ["NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT"]
         self.button_signal = button_signal
         self.update_signal = update_signal
         self.exit_signal = exit_signal
@@ -666,6 +665,7 @@ class Baas_thread:
             'plot_skip-plot-notice': (770, 519),
             'activity_fight-success-confirm': (640, 663),
             "total_assault_reach-season-highest-record": (640, 528),
+            "total_assault_total-assault-result": (640, 568),
             "total_assault_total-assault-info": (1165, 107),
             "cafe_cafe-reward-status": (985, 147),
         }
