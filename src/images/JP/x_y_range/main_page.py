@@ -18,7 +18,6 @@ x_y_range = {
 
     'purchase-pyroxenes-general-selected-1': (41, 237, 154, 264),
     'purchase-pyroxenes-general-selected-2': (41, 304, 154, 331),
-    'purchase-pyroxenes-daily-selected': (854, 90, 924, 109),
 
     'purchase-pyroxenes-daily-free-purchasable': (363, 412, 406, 434),
     'purchase-pyroxenes-daily-free-non-purchasable': (363, 412, 406, 434),

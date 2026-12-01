@@ -67,6 +67,8 @@ def to_daily_free_product(self):
         {"main_page_purchase-pyroxenes-menu": (130, 318)},
         skip_first_screenshot=True,
     )
+    if self.server == "JP":
+        return
     picture.co_detect(
         self,
         None,
