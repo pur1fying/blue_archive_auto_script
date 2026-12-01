@@ -4,7 +4,7 @@ x_y_range = {
     'menu': (107, 9, 320, 36),
     'edit-force': (107, 9, 460, 36),
     "room-info": (532, 121, 796, 154),
-    'total-assault-info': (458, 91, 838, 123),
+    'total-assault-info': (509, 92, 771, 121),
     'enter-fight-without-further-editing-notice': (374, 296, 889, 369),
     'use-ticket-notice': (433, 325, 847, 395),
     'battle-lost-confirm': (577, 636, 700, 683),

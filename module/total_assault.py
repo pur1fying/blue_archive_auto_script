@@ -543,8 +543,6 @@ def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_
     self.logger.info(f"Start Total Assault fight: {diff_name}" + (" (practice)" if practice else ""))
 
     teams = list(team_order) if team_order else _get_team_order(self)
-    if practice:
-        teams = teams[:1]
 
     ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
     attempted = False
@@ -559,7 +557,8 @@ def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_
 
         self.logger.info(f"Select formation {team_id} for {diff_name}")
         to_room_info(self, btn_pos, skip_first_screenshot=(step == 0 and enter_pos is not None))
-        if to_formation_edit(self, team_id, practice=practice, skip_first_screenshot=True) == "no_ticket":
+        # 首队模拟战点左侧「模拟战」(808,524)；战败续打（attempted=True）时房间右侧统一显示「再次入场」(1013,523)
+        if to_formation_edit(self, team_id, practice=(practice and not attempted), skip_first_screenshot=True) == "no_ticket":
             self.logger.warning("Inadequate Total Assault ticket")
             to_total_assault_menu(self, skip_first_screenshot=True)
             return "no_ticket"
@@ -764,6 +763,8 @@ def implement(self) -> bool:
             if res == "lose":
                 give_up_current_fight(self)
                 self.logger.warning("Failed to clear even NORMAL difficulty")
+        elif res == "lose" and PRACTICE_ONLY:
+            give_up_current_fight(self)
     else:
         # 仅扫荡模式：尝试扫荡 <= maxx_idx 的最高已解锁难度
         pri, _ = detect_highest_unlocked_difficulty(self, maxx_idx)
