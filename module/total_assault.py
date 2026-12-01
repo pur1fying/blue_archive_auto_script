@@ -202,7 +202,7 @@ def _scan_unlocked_on_screen(self) -> list:
 
 def is_formation_usable(self) -> bool:
     """编队页判定当前选中编队是否可出战：右下角出击按钮为黄色即表示无已参战学生且非空队。"""
-    sortie_pos = (1206, 653) if _get_server(self) == "CN" else (1180, 658)
+    sortie_pos = (1159, 654) if _get_server(self) == "CN" else (1180, 658)
     return _is_yellow_button(self, sortie_pos[0], sortie_pos[1])
 
 
@@ -216,7 +216,7 @@ def is_sweep_available(self) -> bool:
     if not bright_bg:
         return False
     # 同时确认开始扫荡按钮不为纯灰禁用态
-    btn_y = 395 if _get_server(self) == "CN" else 384
+    btn_y = 411 if _get_server(self) == "CN" else 384
     if color.rgb_in_range(self, 860, btn_y, 180, 235, 180, 235, 180, 235):
         return False
     return True
@@ -249,7 +249,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
         "JP": (910, 405),
     }[server]
     room_close_pos = {
-        "CN": (1176, 102),
+        "CN": (1123, 168),
         "Global": (1139, 136),
         "JP": (1139, 136),
     }[server]
@@ -257,6 +257,10 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     rgb_possibles = {
         "main_page": bus_pos,
         "reward_acquired": (640, 100),
+        "formation_edit1": (62, 38),
+        "formation_edit2": (62, 38),
+        "formation_edit3": (62, 38),
+        "formation_edit4": (62, 38),
     }
     # 结算弹窗按流程倒序排在 battle-win-confirm / fight-confirm 之前，防止底层标题残留误触发
     img_possibles = {
@@ -445,7 +449,7 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
 
 def enter_battle(self) -> str:
     """从编队页点击出击进入战斗，统一处理用券确认、跳过提示与剧情。"""
-    sortie_pos = (1206, 653) if _get_server(self) == "CN" else (1180, 658)
+    sortie_pos = (1159, 654) if _get_server(self) == "CN" else (1180, 658)
     rgb_possibles = {f"formation_edit{i}": sortie_pos for i in (1, 2, 3, 4)}
     img_possibles = {
         "total_assault_edit-force": sortie_pos,
@@ -625,8 +629,8 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
         return "unavailable"
 
     server = _get_server(self)
-    plus_pos = (1022, 300) if server == "CN" else (1015, 290)
-    start_sweep_pos = (938, 395) if server == "CN" else (938, 384)
+    plus_pos = (1069, 297) if server == "CN" else (1015, 290)
+    start_sweep_pos = (941, 411) if server == "CN" else (938, 384)
 
     clicks = min(max(0, int(tickets) - 1), 6)
     if clicks > 0:
