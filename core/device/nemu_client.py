@@ -233,13 +233,14 @@ class NemuClient:
         if self.connect_id == 0:
             return
 
-        self.ev_run_sync(
-            self.lib.nemu_disconnect,
-            self.connect_id
-        )
-
-        # logger.info(f'NemuIpc disconnected: {self.connect_id}')
-        self.connect_id = 0
+        try:
+            self.ev_run_sync(
+                self.lib.nemu_disconnect,
+                self.connect_id
+            )
+        finally:
+            # logger.info(f'NemuIpc disconnected: {self.connect_id}')
+            self.connect_id = 0
 
     def reconnect(self):
         self.disconnect()
@@ -252,7 +253,7 @@ class NemuClient:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.disconnect()
 
-    async def ev_run_async(self, func, *args, timeout=0.15, **kwargs):
+    async def ev_run_async(self, func, *args, timeout=1.0, **kwargs):
         """
         Args:
             func: Sync function to call
@@ -298,7 +299,7 @@ class NemuClient:
 
         return result
 
-    def get_resolution(self):
+    def get_resolution(self, timeout=1.0):
         """
         Get emulator resolution, `self.width` and `self.height` will be set
         """
@@ -311,14 +312,15 @@ class NemuClient:
 
         ret = self.ev_run_sync(
             self.lib.nemu_capture_display,
-            self.connect_id, self.display_id, 0, width_ptr, height_ptr, nullptr
+            self.connect_id, self.display_id, 0, width_ptr, height_ptr, nullptr,
+            timeout=timeout,
         )
         if ret > 0:
             raise NemuIpcError('nemu_capture_display failed during get_resolution()')
         self.width = width_ptr.contents.value
         self.height = height_ptr.contents.value
 
-    def screenshot(self, timeout=0.15):
+    def screenshot(self, timeout=1.0):
         """
         Returns:
             np.ndarray: Image array in RGBA color space
@@ -327,7 +329,7 @@ class NemuClient:
         if self.connect_id == 0:
             self.connect()
 
-        self.get_resolution()
+        self.get_resolution(timeout=timeout)
 
         width_ptr = ctypes.pointer(ctypes.c_int(self.width))
         height_ptr = ctypes.pointer(ctypes.c_int(self.height))
