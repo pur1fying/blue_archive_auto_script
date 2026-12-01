@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from .conf import ConfigInitializer
 from .conf import resolve_config_dir
-from .injection import apply_service_injections, apply_startup_injections
+from .injection import RuntimeInitializationError, apply_service_injections, apply_startup_injections
+from .system_logging import system_log_path
 from .utils.broadcast import BroadcastChannel
 from .utils.timestamps import unix_timestamp_ms
 from .update import (
@@ -210,7 +211,7 @@ class ServiceRuntime:
         self._android_active_config_id: Optional[str] = None
         self._android_display_guard = _AndroidDisplayResizeGuard()
         self._android_restart_scheduled = False
-        self.is_all_data_initialized: bool = False
+        self._initialization = {"status": "initializing", "stage": "runtime"}
         self._plugin_manager = None
 
     @property
@@ -244,24 +245,45 @@ class ServiceRuntime:
         assert self._main is not None
         return self._main.logger.log_collector
 
+    @property
+    def is_all_data_initialized(self) -> bool:
+        return self._initialization["status"] == "ready"
+
+    def initialization_status(self) -> Dict[str, Any]:
+        # Take both fields from the same transition while the startup thread is running.
+        state = self._initialization.copy()
+        return {"runtime_initialization": state, "is_all_data_initialized": state["status"] == "ready"}
+
     def init_all_data(self, need_ocr_update_check=True):
-        """Initialize shared BAAS data and publish readiness when complete."""
+        """Publish a terminal result even when OCR fails after the server starts listening."""
         started = time.perf_counter()
-        assert self._main is not None
-        self._ensure_config()
-        config_ready = time.perf_counter()
-        status = self._main.init_all_data(need_ocr_update_check=need_ocr_update_check)
-        logging.getLogger(__name__).info(
-            "Runtime initialization ready=%s config_ms=%.1f ocr_and_static_ms=%.1f total_ms=%.1f",
-            bool(status), (config_ready - started) * 1000,
-            (time.perf_counter() - config_ready) * 1000,
-            (time.perf_counter() - started) * 1000,
-        )
-        if status:
-            self.is_all_data_initialized = True
-            self._status_bus.publish_threadsafe({
-                "is_all_data_initialized": True
-            })
+        logger = logging.getLogger(__name__)
+        stage = "config"
+        try:
+            self._ensure_config()
+            config_ready = time.perf_counter()
+            stage = "runtime"
+            assert self._main is not None
+            if not self._main.init_all_data(need_ocr_update_check=need_ocr_update_check):
+                raise RuntimeError("Backend data initialization failed")
+        except Exception as exc:
+            if isinstance(exc, RuntimeInitializationError):
+                stage = exc.stage
+            logger.exception("Runtime initialization ready=False stage=%s", stage)
+            self._initialization = {
+                "status": "failed",
+                "stage": stage,
+                "message": str(exc) or type(exc).__name__,
+                "log_path": str(system_log_path(self._project_root).resolve()),
+            }
+        else:
+            logger.info(
+                "Runtime initialization ready=True config_ms=%.1f ocr_and_static_ms=%.1f total_ms=%.1f",
+                (config_ready - started) * 1000, (time.perf_counter() - config_ready) * 1000,
+                (time.perf_counter() - started) * 1000,
+            )
+            self._initialization = {"status": "ready", "stage": "runtime"}
+        self._status_bus.publish_threadsafe(self.initialization_status())
 
     def get_log_sources(self) -> List[Tuple[Any, str]]:
         """Return per-session logger queues with their provider scopes."""

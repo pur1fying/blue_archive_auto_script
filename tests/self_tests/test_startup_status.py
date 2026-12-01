@@ -1,0 +1,55 @@
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from contextlib import ExitStack, suppress
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from service.channels import ProviderChannelHandler
+from service.runtime import ServiceRuntime
+from service.transport import InMemoryChannelEndpoint
+from service.utils.logging import LogManager
+
+
+class StartupStatusTests(unittest.IsolatedAsyncioTestCase):
+    async def test_live_failure_and_late_provider_snapshot_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            loop = asyncio.get_running_loop()
+            runtime = ServiceRuntime(Path(directory), loop)
+            await runtime.ensure_ready()
+            logs = LogManager(loop)
+            statuses = await runtime.subscribe_status()
+            detail = "Load ch_PP-OCRv4_det_infer.onnx failed: Protobuf parsing failed."
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(runtime, "_ensure_config"))
+                stack.enter_context(patch.dict(os.environ, BAAS_ALLOW_MISSING_OCR="0"))
+                stack.enter_context(patch("core.ocr.ocr.Baas_ocr", side_effect=RuntimeError(detail)))
+                records = stack.enter_context(self.assertLogs("service.runtime", level="ERROR"))
+                await asyncio.to_thread(runtime.init_all_data, False)
+            live = await asyncio.wait_for(statuses.get(), 1)
+            self.assertFalse(live["is_all_data_initialized"])
+            self.assertEqual(live["runtime_initialization"], {
+                "status": "failed", "stage": "ocr", "message": detail,
+                "log_path": str(Path(directory, "config", "logs", "baas-service.jsonl").resolve()),
+            })
+            self.assertIn("Traceback", records.output[0])
+            runtime.unsubscribe_status(statuses)
+
+            endpoint = InMemoryChannelEndpoint()
+            provider = ProviderChannelHandler(SimpleNamespace(runtime=runtime, log_manager=logs))
+            handler = asyncio.create_task(provider.handle(endpoint))
+            try:
+                for _ in range(3):  # Log history, profile status, runtime initialization.
+                    _, frame = await asyncio.wait_for(endpoint.outgoing.get(), 1)
+                    message = json.loads(frame)
+                    if message.get("status") == live:
+                        break
+                else:
+                    self.fail("Late provider did not receive the failed startup snapshot")
+            finally:
+                handler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await handler
