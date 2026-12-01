@@ -41,7 +41,9 @@ class ConfigSet:
 
     def _init_config(self):
         with open(os.path.join(self.config_dir, "config.json"), 'r', encoding='utf-8') as f:
-            self.config = Config(**json.load(f))
+            data = json.load(f)
+        data.setdefault("global_ocr_language", "auto")
+        self.config = Config(**data)
         self.server_mode = self.get_server_mode(self.config.server)
 
     @staticmethod
