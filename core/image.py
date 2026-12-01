@@ -239,11 +239,13 @@ def swipe_search_target_str(
         all_strs = []
         for p in all_positions:
             ocr_region = (
-                p[0] + ocr_region_offsets[0],
-                p[1] + ocr_region_offsets[1],
-                p[0] + ocr_region_offsets[0] + ocr_region_offsets[2],
-                p[1] + ocr_region_offsets[1] + ocr_region_offsets[3]
+                max(0, p[0] + ocr_region_offsets[0]),
+                max(0, p[1] + ocr_region_offsets[1]),
+                min(1280, p[0] + ocr_region_offsets[0] + ocr_region_offsets[2]),
+                min(720, p[1] + ocr_region_offsets[1] + ocr_region_offsets[3])
             )
+            if ocr_region[2] <= ocr_region[0] or ocr_region[3] <= ocr_region[1]:
+                continue
             # img = screenshot_cut(self, ocr_region)
             # cv2.imshow("img", img)
             # cv2.waitKey(0)
@@ -295,26 +297,37 @@ def swipe_search_target_str(
 
 def check_geometry_pixels(img, geometry, color_range, threshold=50):
     """
-    Check if the pixels in the geometry are within the color range.
+    Check if the pixels in the geometry are within the RGB color range.
+
+    Args:
+        img: OpenCV BGR image array.
+        geometry: Geometry object providing ``pixels() -> (y_min, x_min_list, x_max_list)``.
+        color_range: 6-tuple ``(r_min, r_max, g_min, g_max, b_min, b_max)``.
+        threshold: Maximum allowed count of out-of-range pixels before returning False.
 
     Returns:
-        True if no more than threshold pixels are outside the color range, False otherwise.
+        True if fewer than threshold pixels are outside the color range, False otherwise.
     """
     y_min, x_min_list, x_max_list = geometry.pixels()
 
     cnt = 0
-
+    img_h, img_w = img.shape[:2]
     r_min, r_max, g_min, g_max, b_min, b_max = color_range
 
     for i in range(len(x_min_list)):
         y = y_min + i
-        x0 = x_min_list[i]
-        x1 = x_max_list[i] + 1
+        if y < 0 or y >= img_h:
+            continue
+        x0 = max(0, int(x_min_list[i]))
+        x1 = min(img_w, int(x_max_list[i]) + 1)
+        if x0 >= x1:
+            continue
         row = img[y, x0:x1]
+        # OpenCV images are BGR: channel 2 = R, channel 1 = G, channel 0 = B.
         valid = (
-            (row[:, 0] >= r_min) & (row[:, 0] <= r_max) &
+            (row[:, 2] >= r_min) & (row[:, 2] <= r_max) &
             (row[:, 1] >= g_min) & (row[:, 1] <= g_max) &
-            (row[:, 2] >= b_min) & (row[:, 2] <= b_max)
+            (row[:, 0] >= b_min) & (row[:, 0] <= b_max)
         )
         cnt += np.count_nonzero(~valid)
         if cnt >= threshold:

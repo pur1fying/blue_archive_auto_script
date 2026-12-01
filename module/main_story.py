@@ -2,7 +2,17 @@ import json
 import os
 
 from core import color, picture, image
+from core.exception import FunctionCallTimeout
 from module.explore_tasks.task_utils import execute_grid_task
+
+FIGHT_BATTLE_RGB_FEATURES = {
+    "fight_acc_phase1": [[[1180, 621]], [[195, 245, 195, 245, 195, 255]]],
+    "fight_acc_phase2": [[[1180, 621]], [[100, 150, 200, 255, 200, 255]]],
+    "fight_acc_phase3": [[[1180, 621]], [[200, 255, 180, 255, 0, 80]]],
+    "fight_auto_off": [[[1170, 677]], [[195, 255, 195, 255, 195, 234]]],
+    "fight_auto_on": [[[1170, 677]], [[200, 255, 180, 255, 0, 150]]],
+}
+DEFAULT_FIGHT_END_IMGS = ["normal_task_fight-confirm", "normal_task_fail-confirm"]
 
 
 def implement(self):
@@ -38,84 +48,100 @@ def get_stage_data():
     return data
 
 
+def _ensure_fight_rgb_features(self):
+    if not hasattr(self, "rgb_feature") or self.rgb_feature is None:
+        self.rgb_feature = {}
+    for name, feature in FIGHT_BATTLE_RGB_FEATURES.items():
+        self.rgb_feature.setdefault(name, feature)
+
+
 def get_acceleration(self) -> int:
     """
-    Determine the current acceleration phase based on the color of specific pixels on the screen.
-
-    This function checks the RGB values at two specific pixel locations (1180, 621) and (1250, 621)
-    to determine the current acceleration phase in the game.
-
-    Parameters:
-    self (object): The BAAS thread.
+    Determine the current acceleration phase based on the RGB value at (1180, 621),
+    aligned with BAAS_Cpp fight_acc_phase1..3 (R/G capped at 245 for 1x to reject
+    battle-intro pure-white flashes).
 
     Returns:
-    int: The current acceleration phase.
-         1 - First acceleration phase
-         2 - Second acceleration phase
-         3 - Third acceleration phase
-         -1 - Unable to determine acceleration phase
+    int: 1, 2, 3 for acceleration phases, or -1 if unable to determine.
     """
-    if color.rgb_in_range(self, 1180, 621, 200, 255, 200, 255, 200, 255) and \
-        color.rgb_in_range(self, 1250, 621, 200, 255, 200, 255, 200, 255):
+    if color.rgb_in_range(self, 1180, 621, 195, 245, 195, 245, 195, 255):
         return 1
-    elif color.rgb_in_range(self, 1250, 621, 100, 150, 200, 255, 200, 255) and \
-        color.rgb_in_range(self, 1180, 621, 100, 155, 200, 255, 200, 255):
+    elif color.rgb_in_range(self, 1180, 621, 100, 150, 200, 255, 200, 255):
         return 2
-    elif color.rgb_in_range(self, 1250, 621, 210, 255, 180, 240, 0, 80) and \
-        color.rgb_in_range(self, 1180, 621, 200, 255, 180, 240, 0, 80):
+    elif color.rgb_in_range(self, 1180, 621, 200, 255, 180, 255, 0, 80):
         return 3
     return -1  # Unable to determine acceleration phase
 
 
 def get_auto(self) -> int:
     """
-    Determine the current auto mode status based on the color of specific pixels on the screen.
-
-    This function checks the RGB values at two specific pixel locations (1250, 677) and (1170, 677)
-    to determine whether the auto mode is on or off in the game.
-
-    Parameters:
-    self (object): The BAAS thread.
+    Determine the current auto mode status aligned with BAAS_Cpp fight_auto_off/on
+    and off->on white flash at (1170, 677) / (1250, 677).
 
     Returns:
-    int: The current auto mode status.
-         0 - Auto mode is off
-         1 - Auto mode is on
-         -1 - Unable to determine auto mode status
+    int: 0 if Auto is off, 1 if Auto is on (or transitioning off->on), -1 if unknown.
     """
-    if color.rgb_in_range(self, 1250, 677, 180, 255, 180, 255, 200, 255) and \
-        color.rgb_in_range(self, 1170, 677, 180, 255, 180, 255, 200, 255):
+    if color.rgb_in_range(self, 1170, 677, 195, 255, 195, 255, 195, 234):
         return 0
-    elif color.rgb_in_range(self, 1250, 677, 200, 255, 180, 255, 0, 80) and \
-        color.rgb_in_range(self, 1170, 677, 200, 255, 180, 255, 0, 80):
+    elif color.rgb_in_range(self, 1170, 677, 200, 255, 180, 255, 0, 150):
+        return 1
+    elif color.rgb_in_range(self, 1250, 677, 235, 255, 235, 255, 235, 255) or \
+            color.rgb_in_range(self, 1170, 677, 235, 255, 235, 255, 235, 255):
         return 1
     return -1
 
 
-def set_acc(self):
-    # set acceleration phase to 3
-    current_acceleration = get_acceleration(self)
-    if current_acceleration == -1:
-        self.logger.warning("Unable to detect acceleration phase.")
-        return
+def set_acc(self, target=3, img_ends=None, time_out=5):
+    if target not in (1, 2, 3):
+        raise ValueError(f"Unsupported acceleration phase target: {target}")
+    _ensure_fight_rgb_features(self)
+    end_imgs = DEFAULT_FIGHT_END_IMGS if img_ends is None else img_ends
+    rgb_ends = f"fight_acc_phase{target}"
+    rgb_reactions = {
+        f"fight_acc_phase{phase}": (1254, 610)
+        for phase in (1, 2, 3)
+        if phase != target
+    }
+    try:
+        return picture.co_detect(
+            self,
+            rgb_ends=rgb_ends,
+            rgb_reactions=rgb_reactions,
+            img_ends=end_imgs,
+            skip_first_screenshot=True,
+            time_out=time_out,
+        )
+    except FunctionCallTimeout:
+        self.logger.warning(f"Timed out setting battle acceleration phase to {target} after {time_out}s.")
+        return None
 
-    if current_acceleration != 3:
-        self.click(1215, 625, wait_over=True, count=3 - current_acceleration)
-    self.logger.info("Current acceleration phase: " + str(get_acceleration(self)))
 
-def set_auto(self):
-    auto_phase = get_auto(self)
-    if auto_phase == -1:
-        self.logger.warning("Unable to detect auto status.")
-        return
-    self.logger.info("Auto mode toggled:" + ("yes" if auto_phase else "no"))
-    if auto_phase == 0:
-        self.logger.info("Turn On Auto.")
-        self.click(1215, 677, wait_over=True)
+def set_auto(self, on=True, img_ends=None, time_out=5):
+    _ensure_fight_rgb_features(self)
+    end_imgs = DEFAULT_FIGHT_END_IMGS if img_ends is None else img_ends
+    rgb_ends = "fight_auto_on" if on else "fight_auto_off"
+    rgb_reactions = {"fight_auto_off": (1249, 689)} if on else {"fight_auto_on": (1249, 689)}
+    try:
+        return picture.co_detect(
+            self,
+            rgb_ends=rgb_ends,
+            rgb_reactions=rgb_reactions,
+            img_ends=end_imgs,
+            skip_first_screenshot=True,
+            time_out=time_out,
+        )
+    except FunctionCallTimeout:
+        self.logger.warning(f"Timed out setting battle auto mode to {'on' if on else 'off'} after {time_out}s.")
+        return None
 
-def set_acc_and_auto(self):
-    set_acc(self)
-    set_auto(self)
+
+def set_acc_and_auto(self, img_ends=None, time_out=5):
+    end_imgs = DEFAULT_FIGHT_END_IMGS if img_ends is None else img_ends
+    res = set_acc(self, target=3, img_ends=end_imgs, time_out=time_out)
+    end_list = list(end_imgs) if isinstance(end_imgs, (list, tuple)) else [end_imgs]
+    if res in end_list:
+        return res
+    return set_auto(self, on=True, img_ends=end_imgs, time_out=time_out)
 
 def enter_battle(self):
     self.logger.info("Entering battle.")

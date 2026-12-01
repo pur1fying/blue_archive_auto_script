@@ -15,6 +15,7 @@ TASK_LABELS = {
     "explore_activity_mission": "Clear event missions", "dailyGameActivity": "Daily minigame",
     "friend": "Friend requests", "joint_firing_drill": "Joint Firing Drill",
     "pass": "Pass rewards", "collect_daily_free_power": "Free AP rewards",
+    "final_restriction_rls": "Final Restriction Release",
 }
 
 
@@ -46,6 +47,11 @@ def no_work_reason(task, messages):
             return "Insufficient tickets or AP; no sweep completed"
     if task == "joint_firing_drill" and "No drill open." in messages:
         return "Joint Firing Drill is not open"
+    if task == "final_restriction_rls":
+        if any("Final Restriction Rls State [ Close ]" in m for m in messages):
+            return "Final Restriction Release is not open"
+        if any("Already Passed Highest Stage" in m for m in messages):
+            return "Final Restriction Release highest stage already cleared"
     if task in {"explore_activity_story", "explore_activity_mission", "explore_activity_challenge", "activity_sweep"}:
         if any("Current activity is not supported" in m for m in messages):
             return "The current event is unsupported or unavailable"

@@ -222,10 +222,16 @@ def deal_with_pop_ups(self, pop_ups_rgb_reactions: dict = None, pop_ups_img_reac
         common_task_img_reactions.update(pop_ups_img_reactions)
     for rgb_feature, click in common_task_img_reactions.items():
         if image.compare_image(self, rgb_feature):
-            self.logger.info("find " + rgb_feature)
             if rgb_feature == "activity_choose-buff":
+                self.logger.info("find " + rgb_feature)
                 choose_buff(self)
             if click[0] >= 0 and click[1] >= 0:
+                last_pos = getattr(self, "last_click_position", (0, 0))
+                if (time.time() - getattr(self, "last_click_time", 0) <= 2
+                    and last_pos[0] == click[0] and last_pos[1] == click[1]
+                    and getattr(self, "last_click_name", "") == rgb_feature):
+                    return True, rgb_feature
+                self.logger.info("find " + rgb_feature)
                 self.click(click[0], click[1])
                 self.last_click_time = time.time()
                 self.last_click_position = (click[0], click[1])

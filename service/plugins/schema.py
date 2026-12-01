@@ -22,7 +22,7 @@ DEVICE_TASKS = frozenset({
     "tactical_challenge_shop", "collect_daily_power", "total_assault", "restart",
     "refresh_uiautomator2", "activity_sweep", "explore_activity_story",
     "explore_activity_challenge", "explore_activity_mission", "dailyGameActivity", "friend",
-    "joint_firing_drill", "pass", "collect_daily_free_power",
+    "joint_firing_drill", "pass", "collect_daily_free_power", "final_restriction_rls",
 })
 WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 

@@ -17,7 +17,7 @@ x_y_range = {
     # "return-to-title-1": (464, 291, 810, 383),
     # "return-to-title-2": (464, 291, 810, 383),
     'store-service-unavailable': (400, 300, 900, 370),
-    # "net-work-unstable": (400, 280, 900, 400),
+    "net-work-unstable": (440, 290, 840, 380),
     "game-download-resource-notice": (500, 330, 800, 390),
     "game-download-resource-notice2": (559, 144, 726, 181),
     "game-download-resource-notice3": (490, 330, 800, 370),

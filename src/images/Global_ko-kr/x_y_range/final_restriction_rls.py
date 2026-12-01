@@ -21,6 +21,7 @@ x_y_range = {
     "copy-clear-unit-student-unavailable-notice": (395, 300, 866, 370),
 
     "best-record": (550, 134, 730, 172),
-    "reward-details": (532, 90, 749, 124)
+    "reward-details": (532, 90, 749, 124),
+    "fail-confirm": (742, 637, 802, 676)
 
 }
