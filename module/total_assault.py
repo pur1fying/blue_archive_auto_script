@@ -9,7 +9,7 @@
     to_formation_edit / to_total_assault_info / to_reward_tab
   - Layer 4 原子业务动作：find_difficulty / detect_highest_unlocked_difficulty / enter_battle /
     wait_battle_result / give_up_current_fight / fight_difficulty / finish_existing_fight /
-    sweep_difficulty / collect_rewards
+    sweep_difficulty / collect_accumulated_point_reward / collect_rank_reward
   - Layer 5 主流程编排：implement
 
 环境变量 BAAS_TA_PRACTICE_ONLY=1 时，本战以“模拟战”方式执行（不消耗挑战券、不自动爬梯/扫荡），用于零消耗联调。
@@ -223,8 +223,15 @@ def is_sweep_available(self) -> bool:
 
 
 def is_reward_claimable(self) -> bool:
-    """奖励子页判定领取按钮 (1060, 570) 是否为黄色可领取状态。"""
-    return _is_yellow_button(self, 1060, 570)
+    """奖励子页判定右下角领取按钮是否可领取：优先匹配灰色不可领模板，兜底检测黄色可点状态。"""
+    ident = getattr(self, "identifier", None)
+    loaded = position.image_dic.get(ident, {}) if ident else {}
+    if "total_assault_receive-reward-grey" in loaded:
+        if image.compare_image(self, "total_assault_receive-reward-grey"):
+            return False
+    if "total_assault_receive-reward-bright" in loaded:
+        return image.compare_image(self, "total_assault_receive-reward-bright")
+    return _is_yellow_button(self, 1056, 577)
 
 
 def _is_battle_speed_button_flashing(self) -> bool:
@@ -322,26 +329,74 @@ def to_formation_edit(self, formation: int, practice=False, skip_first_screensho
 
 def to_total_assault_info(self, skip_first_screenshot=False):
     """从总力战菜单打开奖励信息弹窗。"""
+    ident = getattr(self, "identifier", None)
+    loaded = position.image_dic.get(ident, {}) if ident else {}
+    has_tpl = "total_assault_total-assault-info" in loaded
     img_possibles = {"total_assault_menu": (1189, 657)}
     picture.co_detect(
         self,
-        rgb_ends="total_assault_rank_info",
+        rgb_ends=None if has_tpl else "total_assault_rank_info",
         img_ends="total_assault_total-assault-info",
         img_reactions=img_possibles,
         skip_first_screenshot=skip_first_screenshot,
     )
 
 
-def to_reward_tab(self, tab_rgb_end: str, skip_first_screenshot=False):
-    """在奖励信息弹窗内切至指定奖励子标签（total_assault_rank_reward / total_assault_accumulated_point_reward）。"""
-    rgb_possibles = {
-        "total_assault_rank_info": (928, 162),
-        "total_assault_rank_reward": (241, 311),
-        "total_assault_accumulated_point_reward": (241, 238),
-        "reward_acquired": (640, 100),
-    }
-    rgb_possibles.pop(tab_rgb_end, None)
-    picture.co_detect(self, tab_rgb_end, rgb_possibles, None, None, skip_first_screenshot)
+def to_reward_tab(self, reward_kind: str, skip_first_screenshot=False):
+    """在总力战信息弹窗内切至指定奖励子页（'accumulated_point' 累计排名积分奖励 / 'rank' 排名奖励）。"""
+    ident = getattr(self, "identifier", None)
+    loaded = position.image_dic.get(ident, {}) if ident else {}
+
+    if reward_kind == "accumulated_point":
+        tpl_end = "total_assault_accumulated-point-reward-chosen"
+        rgb_end = "total_assault_accumulated_point_reward"
+        img_reactions = {
+            "total_assault_rank-info-chosen": (922, 170),
+            "total_assault_reward-info-not-chosen": (922, 170),
+            "total_assault_accumulated-point-reward-not-chosen": (239, 306),
+            "total_assault_rank-reward-chosen": (239, 306),
+            "normal_task_prize-confirm": (765, 659),
+        }
+        rgb_reactions = {
+            "total_assault_rank_info": (922, 170),
+            "total_assault_rank_reward": (239, 306),
+            "reward_acquired": (640, 100),
+        }
+    else:
+        tpl_end = "total_assault_rank-reward-chosen"
+        rgb_end = "total_assault_rank_reward"
+        img_reactions = {
+            "total_assault_rank-info-chosen": (922, 170),
+            "total_assault_reward-info-not-chosen": (922, 170),
+            "total_assault_rank-reward-not-chosen": (239, 238),
+            "total_assault_accumulated-point-reward-chosen": (239, 238),
+            "normal_task_prize-confirm": (765, 659),
+        }
+        rgb_reactions = {
+            "total_assault_rank_info": (922, 170),
+            "total_assault_accumulated_point_reward": (239, 238),
+            "reward_acquired": (640, 100),
+        }
+
+    # 已采集奖励页模板的服务器（如 CN）纯走模板判定；未采集服务器走 rgb_feature 兜底
+    if tpl_end in loaded:
+        picture.co_detect(
+            self,
+            rgb_ends=None,
+            rgb_reactions={"reward_acquired": (640, 100)},
+            img_ends=tpl_end,
+            img_reactions=img_reactions,
+            skip_first_screenshot=skip_first_screenshot,
+        )
+    else:
+        picture.co_detect(
+            self,
+            rgb_ends=rgb_end,
+            rgb_reactions=rgb_reactions,
+            img_ends=None,
+            img_reactions={"normal_task_prize-confirm": (765, 659)},
+            skip_first_screenshot=skip_first_screenshot,
+        )
 
 
 # ========================================================================
@@ -657,29 +712,45 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     return "ok"
 
 
-def collect_rewards(self) -> int:
-    """检查并领取总力战排名奖励与累计排名积分奖励，返回领取项数。"""
+def _collect_single_reward(self, reward_kind: str, label: str) -> bool:
+    """打开总力战信息弹窗并检查/领取单个奖励子页（'accumulated_point' 或 'rank'），完成后返回菜单。"""
     to_total_assault_menu(self, skip_first_screenshot=False)
     to_total_assault_info(self, skip_first_screenshot=True)
+    to_reward_tab(self, reward_kind, skip_first_screenshot=True)
 
-    claimed = 0
-    for tab_rgb, label in (
-        ("total_assault_rank_reward", "Rank Reward"),
-        ("total_assault_accumulated_point_reward", "Accumulated Point Reward"),
-    ):
-        to_reward_tab(self, tab_rgb, skip_first_screenshot=True)
-        if not is_reward_claimable(self):
-            self.logger.info(f"{label}: not claimable, skip")
-            continue
-        self.logger.info(f"{label}: claimable, claiming")
-        self.click(1060, 570, duration=0.8, wait_over=True)
-        # 确认领奖弹窗直到返回当前奖励子页
-        to_reward_tab(self, tab_rgb, skip_first_screenshot=False)
-        claimed += 1
+    if not is_reward_claimable(self):
+        self.logger.info(f"{label}: not claimable, skip")
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        return False
+
+    self.logger.info(f"{label}: claimable, claiming")
+    self.click(1056, 577, duration=0.8, wait_over=True)
+    ident = getattr(self, "identifier", None)
+    loaded = position.image_dic.get(ident, {}) if ident else {}
+    if "total_assault_receive-reward-grey" in loaded:
+        picture.co_detect(
+            self,
+            rgb_reactions={"reward_acquired": (640, 100)},
+            img_ends="total_assault_receive-reward-grey",
+            img_reactions={"normal_task_prize-confirm": (765, 659)},
+            skip_first_screenshot=False,
+        )
+    else:
+        to_reward_tab(self, reward_kind, skip_first_screenshot=False)
 
     to_total_assault_menu(self, skip_first_screenshot=True)
-    self.logger.info(f"Total Assault rewards collected: {claimed}")
-    return claimed
+    self.logger.info(f"{label}: collected")
+    return True
+
+
+def collect_accumulated_point_reward(self) -> bool:
+    """领取「累计排名积分奖励」（活跃赛季每天打完并且扫荡完后调用）。"""
+    return _collect_single_reward(self, "accumulated_point", "Accumulated Point Reward")
+
+
+def collect_rank_reward(self) -> bool:
+    """领取「排名奖励」（总力战结束进入结算/休赛期时统一调用）。"""
+    return _collect_single_reward(self, "rank", "Rank Reward")
 
 
 # ========================================================================
@@ -708,8 +779,8 @@ def implement(self) -> bool:
     to_total_assault_menu(self, skip_first_screenshot=True)
 
     if get_season_state(self) == "off_season":
-        self.logger.info("Total Assault is currently off-season; check past rewards and exit")
-        collect_rewards(self)
+        self.logger.info("Total Assault has ended (off-season); collect rank reward and exit")
+        collect_rank_reward(self)
         return True
 
     tickets = get_tickets(self)
@@ -718,14 +789,14 @@ def implement(self) -> bool:
         self.logger.warning("Aborting Total Assault without spending tickets due to OCR failure")
         return True
     if tickets == 0:
-        collect_rewards(self)
+        collect_accumulated_point_reward(self)
         return True
 
     if has_unfinished_fight(self):
         finish_existing_fight(self, team_order=team_order)
         tickets = get_tickets(self)
         if tickets <= 0:
-            collect_rewards(self)
+            collect_accumulated_point_reward(self)
             return True
 
     max_sweepable = -1
@@ -733,7 +804,7 @@ def implement(self) -> bool:
         pri, pos = detect_highest_unlocked_difficulty(self, maxx_idx)
         if pri < 0:
             self.logger.warning("No unlocked Total Assault difficulty found")
-            collect_rewards(self)
+            collect_accumulated_point_reward(self)
             return True
 
         res = fight_difficulty(self, pri, enter_pos=pos, practice=PRACTICE_ONLY, team_order=team_order)
@@ -783,6 +854,6 @@ def implement(self) -> bool:
             if sweep_res != "ok":
                 break
 
-    collect_rewards(self)
+    collect_accumulated_point_reward(self)
     self.logger.info("Total Assault task finished")
     return True
