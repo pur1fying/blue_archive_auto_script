@@ -53,19 +53,19 @@ def free_available(baas):
 
 
 def collect_free(baas):
-    from core import picture
     from module import collect_daily_free_power as free
     if not free_available(baas):
         return receipt(0, 'free_already_collected', skipped=True)
     check(baas)
-    result = picture.co_detect(baas, 'reward_acquired', None, 'main_page_full-notice',
-                              {'main_page_purchase-pyroxenes-menu': (385, 479),
-                               'main_page_purchase-pyroxenes-confirm-purchase-notice': (749, 571)},
-                              skip_first_screenshot=True)
-    require(result == 'reward_acquired', 'SOURCE_NOT_VERIFIED', 'The free AP reward dialog was not observed.')
+    result = free.collect_daily_free_power(baas)
+    source_receipt = {
+        'reward_acquired': 'free_reward_dialog',
+        free.FREE_AP_SOLD_OUT: 'free_package_sold_out',
+    }.get(result)
+    require(source_receipt is not None, 'SOURCE_NOT_VERIFIED', 'The free AP purchase was not verified.')
     check(baas)
     free.return_to_main_page(baas)
-    return receipt(10, 'free_reward_dialog')
+    return receipt(10, source_receipt)
 
 
 def collect_club(baas):
