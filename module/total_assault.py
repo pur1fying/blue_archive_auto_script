@@ -84,7 +84,7 @@ def get_season_state(self) -> str:
 
 
 def get_tickets(self) -> int:
-    """读取当前挑战券数量；3 次单行 OCR 采样并校验 0 <= cur <= total <= 10 后取众数，失败返回 -1。"""
+    """读取当前挑战券数量；3 次单行 OCR 采样，允许补偿送票 cur > total（0 <= cur <= 30, 1 <= total <= 10），失败返回 -1。"""
     ticket_regions = {
         "CN": (915, 105, 1010, 140),
         "Global": (895, 105, 1030, 145),
@@ -109,7 +109,7 @@ def get_tickets(self) -> int:
         m = re.search(r"([0-9]{1,2})\s*/\s*([0-9]{1,2})", text or "")
         if m:
             cur, total = int(m.group(1)), int(m.group(2))
-            if 0 <= cur <= total <= 10:
+            if 0 <= cur <= 30 and 1 <= total <= 10:
                 seen.append(cur)
     if seen:
         return max(set(seen), key=seen.count)
@@ -529,8 +529,8 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
             if rows and min(r[0] for r in rows) <= maxx_idx:
                 break
 
-    # 向下滑寻找更高的已解锁难度，一旦无新进展（进入未解锁区）立即停止
-    for _ in range(3):
+    # 向下滑寻找更高的已解锁难度，一旦无新进展（进入未解锁区）立即停止（最多 5 次可覆盖至 LUNATIC）
+    for _ in range(5):
         if best_idx >= maxx_idx:
             break
         prev_best = best_idx
@@ -716,6 +716,8 @@ def finish_existing_fight(self, team_order=None) -> str:
 
 def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     """对已打通难度 level_idx 执行一轮快速战斗/扫荡，返回 'ok' / 'unavailable' / 'no_ticket' / 'not_found'。"""
+    if int(tickets) <= 0:
+        return "ok"
     difficulties = _get_difficulties(self)
     if not (0 <= level_idx < len(difficulties)):
         return "not_found"
@@ -736,7 +738,7 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     plus_pos = {"CN": (1069, 297), "JP": (1042, 281), "Global": (1015, 290)}[server]
     start_sweep_pos = {"CN": (941, 411), "JP": (940, 376), "Global": (938, 384)}[server]
 
-    clicks = min(max(0, int(tickets) - 1), 6)
+    clicks = min(max(0, int(tickets) - 1), 29)
     if clicks > 0:
         self.click(plus_pos[0], plus_pos[1], count=clicks, duration=0.2, wait_over=True)
 
@@ -805,22 +807,95 @@ def collect_rank_reward(self) -> bool:
 # ========================================================================
 # Layer 5: 主流程编排层
 # ========================================================================
+_MODE_ALIASES = {
+    "auto": "auto",
+    "全自动": "auto",
+    "lazy": "auto",
+    "懒人": "auto",
+    "manual_high": "manual_high",
+    "高难手动": "manual_high",
+    "manual_only": "manual_only",
+    "纯手动": "manual_only",
+    "manual": "manual_only",
+}
+
+
+def _get_mode(self) -> str:
+    """读取并归一化总力战模式：'manual_only'（默认纯手动）/ 'auto'（全自动）/ 'manual_high'（高难手动）。"""
+    raw = str(getattr(self.config, "totalForceFightMode", "manual_only") or "manual_only").strip()
+    mode = _MODE_ALIASES.get(raw) or _MODE_ALIASES.get(raw.lower())
+    if mode is None:
+        self.logger.warning(f"Unknown Total Assault mode [{raw}], fallback to [manual_only]")
+        return "manual_only"
+    return mode
+
+
+def _get_reserve_tickets(self) -> int:
+    """读取高难手动模式的留票数：-1 表示全部保留（含送票），>=0 表示至少保留 n 张。"""
+    raw = getattr(self.config, "totalForceFightReserveTickets", 1)
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        self.logger.warning(f"Invalid totalForceFightReserveTickets [{raw}], fallback to 1")
+        return 1
+    return -1 if val < 0 else val
+
+
+def _available_tickets(cur_tickets: int, reserve: int) -> int:
+    """根据当前票数与留票策略计算本次可用票数；reserve < 0 表示全留（返回 0）。"""
+    if cur_tickets <= 0 or reserve < 0:
+        return 0
+    return max(0, int(cur_tickets) - int(reserve))
+
+
+def _resolve_difficulty_index(self, difficulties: list, raw_name, fallback_idx: int = 0) -> tuple:
+    name = str(raw_name or "").upper()
+    if name in difficulties:
+        return difficulties.index(name), name
+    idx = min(max(0, fallback_idx), len(difficulties) - 1) if difficulties else 0
+    fb = difficulties[idx] if difficulties else "NORMAL"
+    self.logger.warning(f"Unknown Total Assault difficulty [{name}], fallback to [{fb}]")
+    return idx, fb
+
+
+def _sweep_remaining(self, level_idx: int, reserve: int, initial_tickets: int = None) -> tuple:
+    """按留票预算扫荡指定难度，返回 (did_sweep, latest_tickets)。"""
+    did_sweep = False
+    tickets = initial_tickets
+    for step in range(3):
+        if step > 0 or tickets is None:
+            tickets = get_tickets(self)
+        budget = _available_tickets(tickets, reserve)
+        if budget <= 0:
+            return did_sweep, tickets
+        sweep_res = sweep_difficulty(self, level_idx, budget)
+        if sweep_res != "ok":
+            return did_sweep, tickets
+        did_sweep = True
+    return did_sweep, get_tickets(self)
+
+
 def implement(self) -> bool:
     difficulties = _get_difficulties(self)
-    maxx_name = str(self.config.totalForceFightDifficulty).upper()
-    if maxx_name not in difficulties:
-        fallback = difficulties[0] if difficulties else "NORMAL"
-        self.logger.warning(f"Unknown Total Assault difficulty [{maxx_name}], fallback to [{fallback}]")
-        maxx_name = fallback
-    maxx_idx = difficulties.index(maxx_name)
-
+    mode = _get_mode(self)
+    auto_idx, auto_name = _resolve_difficulty_index(
+        self, difficulties, getattr(self.config, "totalForceFightDifficulty", "NORMAL"), 0
+    )
+    manual_idx, manual_name = _resolve_difficulty_index(
+        self,
+        difficulties,
+        getattr(self.config, "totalForceFightManualDifficulty", "INSANE"),
+        min(5, max(0, len(difficulties) - 1)),
+    )
+    reserve_cfg = _get_reserve_tickets(self)
     auto_fight = bool(getattr(self.config, "totalForceFightAutoFight", True))
     enable_sweep = bool(getattr(self.config, "totalForceFightEnableSweep", True))
     team_order = _get_team_order(self)
 
     self.logger.info(
-        f"Total Assault start [{_get_server(self)}] max_difficulty={maxx_name}, "
-        f"team_order={team_order}, auto_fight={auto_fight}, sweep={enable_sweep}"
+        f"Total Assault start [{_get_server(self)}] mode={mode}, auto_diff={auto_name}, "
+        f"manual_diff={manual_name}, reserve={reserve_cfg}, team_order={team_order}, "
+        f"auto_fight={auto_fight}, sweep={enable_sweep}"
         + (", PRACTICE_ONLY" if PRACTICE_ONLY else "")
     )
 
@@ -832,6 +907,11 @@ def implement(self) -> bool:
         collect_rank_reward(self)
         return True
 
+    if mode == "manual_only":
+        self.logger.info("Total Assault mode is manual_only; skip battles/sweeps and collect accumulated point reward")
+        collect_accumulated_point_reward(self)
+        return True
+
     tickets = get_tickets(self)
     self.logger.info(f"Total Assault tickets: {tickets}")
     if tickets < 0:
@@ -841,28 +921,94 @@ def implement(self) -> bool:
         collect_accumulated_point_reward(self)
         return True
 
+    effective_mode = mode
+    if effective_mode == "manual_high" and manual_idx <= auto_idx:
+        self.logger.info(
+            f"manual_high target [{manual_name}] <= auto difficulty [{auto_name}]; running as full-auto clear"
+        )
+        effective_mode = "auto"
+
     if has_unfinished_fight(self):
+        if effective_mode == "manual_high":
+            self.logger.warning(
+                "Unfinished Total Assault fight detected in manual_high mode; "
+                "skip battle to avoid disturbing manual progress"
+            )
+            collect_accumulated_point_reward(self)
+            return True
         finish_existing_fight(self, team_order=team_order)
         tickets = get_tickets(self)
         if tickets <= 0:
             collect_accumulated_point_reward(self)
             return True
 
-    max_sweepable = -1
-    if auto_fight:
-        pri, pos = detect_highest_unlocked_difficulty(self, maxx_idx)
+    pri = -1
+    pos = None
+    fight_reserve = 0
+    sweep_reserve = 0
+
+    if effective_mode == "manual_high":
+        probe_idx = min(manual_idx + 1, len(difficulties) - 1)
+        highest_idx, highest_pos = detect_highest_unlocked_difficulty(self, probe_idx)
+        if highest_idx < 0:
+            self.logger.warning("No unlocked Total Assault difficulty found")
+            collect_accumulated_point_reward(self)
+            return True
+
+        manual_cleared = (manual_idx < len(difficulties) - 1) and (highest_idx > manual_idx)
+        if manual_cleared:
+            self.logger.info(
+                f"Manual target [{manual_name}] already cleared this season "
+                f"(unlocked [{difficulties[highest_idx]}]); clearing all tickets"
+            )
+            fight_reserve = 0
+            sweep_reserve = 0
+            # 若玩家当天刚手打通高难且还有余票、当日高难扫荡已亮，优先直接扫荡高难
+            if enable_sweep and not PRACTICE_ONLY and tickets > 0:
+                swept_manual, tickets = _sweep_remaining(self, manual_idx, 0, initial_tickets=tickets)
+                if swept_manual and tickets <= 0:
+                    collect_accumulated_point_reward(self)
+                    self.logger.info("Total Assault task finished")
+                    return True
+            pri, pos = auto_idx, None
+        elif highest_idx <= auto_idx:
+            # 开荒期：尚未打通自动通关难度，先不留票把低难度推通至 auto_idx；打通后的扫荡再遵守留票数
+            self.logger.info(
+                f"Opening push toward [{auto_name}] (highest unlocked [{difficulties[highest_idx]}]); "
+                f"reserve={reserve_cfg} will apply after clear"
+            )
+            pri, pos = highest_idx, highest_pos
+            fight_reserve = 0
+            sweep_reserve = reserve_cfg
+        else:
+            # 高难门已开且目标高难未通关：严格按留票数保留票券给用户手打
+            fight_reserve = reserve_cfg
+            sweep_reserve = reserve_cfg
+            if _available_tickets(tickets, fight_reserve) <= 0:
+                self.logger.info(
+                    f"Manual target [{manual_name}] not cleared yet; reserving tickets "
+                    f"(cur={tickets}, reserve={reserve_cfg})"
+                )
+                collect_accumulated_point_reward(self)
+                self.logger.info("Total Assault task finished")
+                return True
+            pri, pos = auto_idx, None
+    else:
+        pri, pos = detect_highest_unlocked_difficulty(self, auto_idx)
         if pri < 0:
             self.logger.warning("No unlocked Total Assault difficulty found")
             collect_accumulated_point_reward(self)
             return True
 
+    max_sweepable = -1
+    if auto_fight:
         res = fight_difficulty(self, pri, enter_pos=pos, practice=PRACTICE_ONLY, team_order=team_order)
         if res == "win":
             max_sweepable = pri
-            # 自动向上逐档解锁，直到达到用户设定的最高难度上限 maxx_idx
-            while not PRACTICE_ONLY and pri < maxx_idx and self.flag_run:
+            # 自动向上逐档解锁，直到达到用户设定的自动通关难度 auto_idx
+            while not PRACTICE_ONLY and pri < auto_idx and self.flag_run:
                 tickets = get_tickets(self)
-                if tickets <= 0:
+                if _available_tickets(tickets, fight_reserve) <= 0:
                     break
                 pri += 1
                 res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
@@ -873,35 +1019,31 @@ def implement(self) -> bool:
                         give_up_current_fight(self)
                     break
         elif res == "lose" and not PRACTICE_ONLY:
-            # 起始难度未通过：放弃残局并逐档降级，直到打通某一档
-            while res == "lose" and pri > 0 and self.flag_run:
-                give_up_current_fight(self)
+            # 起始难度未通过：放弃残局并逐档降级，直到打通某一档或触达留票下限
+            give_up_current_fight(self)
+            while pri > 0 and self.flag_run:
                 tickets = get_tickets(self)
-                if tickets <= 0:
+                if _available_tickets(tickets, fight_reserve) <= 0:
                     break
                 pri -= 1
                 res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
                 if res == "win":
                     max_sweepable = pri
                     break
-            if res == "lose":
-                give_up_current_fight(self)
+                if res == "lose":
+                    give_up_current_fight(self)
+                else:
+                    break
+            if res == "lose" and pri == 0:
                 self.logger.warning("Failed to clear even NORMAL difficulty")
         elif res == "lose" and PRACTICE_ONLY:
             give_up_current_fight(self)
     else:
-        # 仅扫荡模式：尝试扫荡 <= maxx_idx 的最高已解锁难度
-        pri, _ = detect_highest_unlocked_difficulty(self, maxx_idx)
+        # 仅扫荡模式：尝试扫荡 <= auto_idx 的最高已解锁难度
         max_sweepable = pri
 
-    if enable_sweep and not PRACTICE_ONLY and max_sweepable >= 0 and tickets > 0:
-        for _ in range(3):
-            tickets = get_tickets(self)
-            if tickets <= 0:
-                break
-            sweep_res = sweep_difficulty(self, max_sweepable, tickets)
-            if sweep_res != "ok":
-                break
+    if enable_sweep and not PRACTICE_ONLY and max_sweepable >= 0 and _available_tickets(tickets, sweep_reserve) > 0:
+        _sweep_remaining(self, max_sweepable, sweep_reserve)
 
     collect_accumulated_point_reward(self)
     self.logger.info("Total Assault task finished")

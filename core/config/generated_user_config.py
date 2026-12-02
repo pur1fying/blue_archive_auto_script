@@ -29,7 +29,10 @@ class Config:
     createTime: str
     last_refresh_config_time: str
     alreadyCreateTime: str
+    totalForceFightMode: str
     totalForceFightDifficulty: str
+    totalForceFightManualDifficulty: str
+    totalForceFightReserveTickets: int
     totalForceFightFormation: str
     totalForceFightAutoFight: bool
     totalForceFightEnableSweep: bool
