@@ -167,20 +167,25 @@ def _find_enter_button_positions(self, search_area) -> list:
     return positions
 
 
+def _enter_btn_spec(self):
+    """返回当前服务器 enter-button 模板中心偏移 (cx_off, cy_off) 与难度名 OCR 偏移 (dx, dy, w, h)。"""
+    if _get_server(self) == "CN":
+        return (31, 16), (-454, -38, 115, 27)
+    return (47, 25), (-360, -28, 180, 40)
+
+
 def _scan_unlocked_on_screen(self) -> list:
     """扫描当前视野内所有已解锁（黄色按钮）难度行，返回 [(diff_idx, (btn_cx, btn_cy)), ...]。"""
     difficulties = _get_difficulties(self)
     search_area = _difficulty_search_area(self)
     positions = _find_enter_button_positions(self, search_area)
+    (cx_off, cy_off), (dx, dy, w, h) = _enter_btn_spec(self)
     rows = []
     seen = set()
     for p in positions:
-        ocr_region = (
-            max(0, p[0] - 360),
-            max(0, p[1] - 28),
-            min(1280, p[0] - 180),
-            min(720, p[1] + 12),
-        )
+        x0 = max(0, p[0] + dx)
+        y0 = max(0, p[1] + dy)
+        ocr_region = (x0, y0, min(1280, x0 + w), min(720, y0 + h))
         if ocr_region[2] <= ocr_region[0] or ocr_region[3] <= ocr_region[1]:
             continue
         raw = self.ocr.get_region_res(
@@ -196,14 +201,36 @@ def _scan_unlocked_on_screen(self) -> list:
             idx = difficulties.index(norm)
             if idx not in seen:
                 seen.add(idx)
-                rows.append((idx, (p[0] + 47, p[1] + 25)))
+                rows.append((idx, (p[0] + cx_off, p[1] + cy_off)))
     return rows
 
 
 def is_formation_usable(self) -> bool:
-    """编队页判定当前选中编队是否可出战：右下角出击按钮为黄色即表示无已参战学生且非空队。"""
-    sortie_pos = (1159, 654) if _get_server(self) == "CN" else (1180, 658)
-    return _is_yellow_button(self, sortie_pos[0], sortie_pos[1])
+    """编队页判定当前编队是否可出战：非空队（至少 1 名突击学员）且无已出战『无法作战』学员。"""
+    server = _get_server(self)
+    sortie_pos = (1159, 654) if server == "CN" else (1180, 658)
+    if not _is_yellow_button(self, sortie_pos[0], sortie_pos[1]):
+        return False
+
+    # 1. 空编队检测：已上阵突击学员在 y=495..505 必有不透明红/黄/蓝/紫攻防属性徽章，空队全为浅色背景
+    badge_strip = image.resize_ss_image(self, (160, 495, 1050, 505))
+    if int((badge_strip.min(axis=2) < 120).sum()) < 200:
+        return False
+
+    # 2. 车轮战已出战检测：角色脚下与底部支援卡会出现半透明『无法作战 / UNUSABLE / 参加不可』红条
+    if getattr(self, "ocr", None) is not None:
+        ocr_cfg = {
+            "CN": ("zh-cn", "无法作战", {"无", "法", "作", "战"}, 2),
+            "Global": ("en-us", "UNUSABLEunusable", set("unusable"), 4),
+            "JP": ("ja-jp", "参加不可", {"参", "加", "不", "可"}, 2),
+        }[server]
+        lang, candidates, target_chars, min_hits = ocr_cfg
+        for region in ((200, 425, 1087, 472), (265, 675, 385, 708), (620, 675, 740, 708)):
+            txt = self.ocr.get_region_res(self, region, lang, "Formation Usable", candidates, filter_score=0.2)
+            hits = sum(1 for ch in (txt or "").lower() if ch in target_chars)
+            if hits >= min_hits:
+                return False
+    return True
 
 
 def is_sweep_available(self) -> bool:
@@ -413,7 +440,14 @@ def find_difficulty(self, difficulty_key: str, max_swipe=6):
     search_area = _difficulty_search_area(self)
 
     ident = getattr(self, "identifier", None)
+    (cx_off, cy_off), ocr_offsets = _enter_btn_spec(self)
     if ident and "total_assault_enter-button" in position.image_dic.get(ident, {}):
+        # 已解锁按钮始终位于列表上方；若当前视野全为下方未解锁灰态，先上滑回到已解锁区再交给 swipe_search_target_str
+        for _ in range(3):
+            if _find_enter_button_positions(self, search_area):
+                break
+            self.swipe(950, 260, 950, 560, duration=0.6, post_sleep_time=0.8)
+            self.update_screenshot_array()
         pos = image.swipe_search_target_str(
             self=self,
             name="total_assault_enter-button",
@@ -421,18 +455,19 @@ def find_difficulty(self, difficulty_key: str, max_swipe=6):
             threshold=0.8,
             possible_strs=difficulties,
             target_str_index=target_idx,
-            swipe_params=(950, 580, 950, 310, 0.3, 1.0),
+            swipe_params=(950, 520, 950, 320, 0.8, 0.8),
             ocr_language="en-us",
-            ocr_region_offsets=(-360, -28, 180, 40),
+            ocr_region_offsets=ocr_offsets,
             ocr_str_replace_func=_normalize_difficulty,
             max_swipe_times=max_swipe,
             ocr_candidates="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
             ocr_filter_score=0.2,
+            first_retry_dir=1,
             rgb_diff=20,
         )
         if not pos:
             return None
-        return (pos[0] + 47, pos[1] + 25)
+        return (pos[0] + cx_off, pos[1] + cy_off)
 
     # 模板未就绪时的兜底搜索（与 swipe_search_target_str 同逻辑）
     for attempt in range(max_swipe):
@@ -475,7 +510,7 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
     # 若当前视野停在比 maxx_idx 更靠下的位置（或全未解锁），先向上滑回可见已解锁区域
     if (not rows) or (min(r[0] for r in rows) > maxx_idx):
         for _ in range(3):
-            self.swipe(950, 310, 950, 580, duration=0.3, post_sleep_time=1.0)
+            self.swipe(950, 320, 950, 520, duration=0.8, post_sleep_time=0.8)
             self.update_screenshot_array()
             rows, hit_max, _ = _update_from_screen()
             if hit_max:
@@ -488,7 +523,7 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
         if best_idx >= maxx_idx:
             break
         prev_best = best_idx
-        self.swipe(950, 580, 950, 310, duration=0.3, post_sleep_time=1.0)
+        self.swipe(950, 520, 950, 320, duration=0.8, post_sleep_time=0.8)
         self.update_screenshot_array()
         rows, hit_max, progressed = _update_from_screen()
         if hit_max:
@@ -579,6 +614,7 @@ def give_up_current_fight(self):
     img_possibles = {
         "total_assault_room-info": (821, 522),
         "total_assault_give-up-notice": (766, 501),
+        "total_assault_give-up-practice-notice": (766, 501),
     }
     picture.co_detect(self, None, None, "total_assault_menu", img_possibles, skip_first_screenshot=True)
 
