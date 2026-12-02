@@ -88,7 +88,7 @@ def get_tickets(self) -> int:
     ticket_regions = {
         "CN": (915, 105, 1010, 140),
         "Global": (895, 105, 1030, 145),
-        "JP": (895, 105, 1030, 145),
+        "JP": (915, 105, 1010, 140),
     }
     region = ticket_regions[_get_server(self)]
     seen = []
@@ -130,7 +130,7 @@ def has_unfinished_fight(self) -> bool:
 
 def _difficulty_search_area(self) -> tuple:
     # 下沿限制在底栏“奖励信息”上方，避免点到半截裁切按钮或误触底栏
-    return (1000, 120, 1215, 600) if _get_server(self) == "CN" else (1000, 120, 1215, 585)
+    return (1000, 120, 1215, 600) if _get_server(self) in ("CN", "JP") else (1000, 120, 1215, 585)
 
 
 def _find_enter_button_positions(self, search_area) -> list:
@@ -169,9 +169,16 @@ def _find_enter_button_positions(self, search_area) -> list:
 
 def _enter_btn_spec(self):
     """返回当前服务器 enter-button 模板中心偏移 (cx_off, cy_off) 与难度名 OCR 偏移 (dx, dy, w, h)。"""
-    if _get_server(self) == "CN":
+    server = _get_server(self)
+    if server == "CN":
         return (31, 16), (-454, -38, 115, 27)
+    if server == "JP":
+        return (30, 16), (-456, -41, 130, 29)
     return (47, 25), (-360, -28, 180, 40)
+
+
+def _ongoing_menu_btn(self) -> tuple:
+    return (1157, 219) if _get_server(self) in ("CN", "JP") else (1132, 180)
 
 
 def _scan_unlocked_on_screen(self) -> list:
@@ -237,13 +244,13 @@ def is_sweep_available(self) -> bool:
     """房间详情页判定扫荡是否已解锁：未解锁时右侧扫荡区被深灰半透明遮罩覆盖。"""
     # 检查右侧扫荡区空白背景处（避开文字与按钮）是否明亮未被暗遮罩盖住
     bright_bg = (
-        color.rgb_in_range(self, 770, 415, 175, 255, 175, 255, 175, 255) and
-        color.rgb_in_range(self, 1090, 415, 175, 255, 175, 255, 175, 255)
+        color.rgb_in_range(self, 770, 420, 175, 255, 175, 255, 175, 255) and
+        color.rgb_in_range(self, 1090, 420, 175, 255, 175, 255, 175, 255)
     )
     if not bright_bg:
         return False
     # 同时确认开始扫荡按钮不为纯灰禁用态
-    btn_y = 411 if _get_server(self) == "CN" else 384
+    btn_y = {"CN": 411, "JP": 376, "Global": 384}[_get_server(self)]
     if color.rgb_in_range(self, 860, btn_y, 180, 235, 180, 235, 180, 235):
         return False
     return True
@@ -272,20 +279,16 @@ def _is_battle_speed_button_flashing(self) -> bool:
 def to_total_assault_menu(self, skip_first_screenshot=False):
     """从主页/业务区/房间/编队/奖励弹窗/各层结算弹窗统一回到 total_assault_menu。"""
     server = _get_server(self)
-    bus_pos = {
-        "CN": (1195, 576),
-        "Global": (1200, 635),
-        "JP": (1200, 635),
-    }[server]
+    bus_pos = (1195, 576)
     ta_card_pos = {
         "CN": (893, 415),
         "Global": (910, 405),
-        "JP": (910, 405),
+        "JP": (879, 441),
     }[server]
     room_close_pos = {
         "CN": (1123, 168),
         "Global": (1139, 136),
-        "JP": (1139, 136),
+        "JP": (1151, 137),
     }[server]
 
     rgb_possibles = {
@@ -299,6 +302,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     # 结算弹窗按流程倒序排在 battle-win-confirm / fight-confirm 之前，防止底层标题残留误触发
     img_possibles = {
         "main_page_bus": ta_card_pos,
+        "total_assault_strategy-info": (1068, 89),
         "total_assault_room-info": room_close_pos,
         "total_assault_edit-force": (62, 38),
         "total_assault_total-assault-info": (1165, 107),
@@ -319,8 +323,11 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
 
 
 def to_room_info(self, enter_pos, skip_first_screenshot=False):
-    """点击指定难度入场按钮 enter_pos，从总力战菜单进入房间详情弹窗。"""
-    img_possibles = {"total_assault_menu": enter_pos}
+    """点击指定难度入场按钮 enter_pos，从总力战菜单进入房间详情弹窗（自动关闭首次攻略弹窗）。"""
+    img_possibles = {
+        "total_assault_menu": enter_pos,
+        "total_assault_strategy-info": (1068, 89),
+    }
     picture.co_detect(self, None, None, "total_assault_room-info", img_possibles, skip_first_screenshot)
 
 
@@ -334,7 +341,11 @@ def to_formation_edit(self, formation: int, practice=False, skip_first_screensho
         "JP": {1: 188, 2: 267, 3: 346, 4: 425},
     }[server]
     formation = formation if formation in tab_y else 1
-    enter_btn = (808, 524) if practice else (1013, 523)
+    if server == "JP":
+        # (1075, 544) 同时命中新房间的右侧「入場」与三按钮残局房间的最右侧「再入場」
+        enter_btn = (790, 544) if practice else (1075, 544)
+    else:
+        enter_btn = (808, 524) if practice else (1013, 523)
 
     rgb_end = f"formation_edit{formation}"
     rgb_possibles = {
@@ -609,10 +620,12 @@ def wait_battle_result(self, entered_state: str) -> str:
 def give_up_current_fight(self):
     """放弃顶部正在进行中的残局战斗并返回总力战菜单。"""
     self.logger.info("Give up current Total Assault fight")
-    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+    ongoing_btn = _ongoing_menu_btn(self)
+    # 日服残局房间底部为三按钮（ギブアップ / 初期化 / 再入場），左侧放弃按钮中心在 (778, 544)
+    give_up_btn = (778, 544) if _get_server(self) == "JP" else (821, 522)
     to_room_info(self, ongoing_btn, skip_first_screenshot=True)
     img_possibles = {
-        "total_assault_room-info": (821, 522),
+        "total_assault_room-info": give_up_btn,
         "total_assault_give-up-notice": (766, 501),
         "total_assault_give-up-practice-notice": (766, 501),
     }
@@ -639,7 +652,7 @@ def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_
 
     teams = list(team_order) if team_order else _get_team_order(self)
 
-    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+    ongoing_btn = _ongoing_menu_btn(self)
     attempted = False
     for step, team_id in enumerate(teams):
         if attempted:
@@ -679,7 +692,7 @@ def finish_existing_fight(self, team_order=None) -> str:
     """续打进菜单时已存在的未完成残局：有可用队则补刀，全部不可用或仍未赢则放弃残局。"""
     self.logger.info("Continue existing unfinished Total Assault fight")
     teams = list(team_order) if team_order else _get_team_order(self)
-    ongoing_btn = (1157, 219) if _get_server(self) == "CN" else (1132, 180)
+    ongoing_btn = _ongoing_menu_btn(self)
 
     for team_id in teams:
         to_room_info(self, ongoing_btn, skip_first_screenshot=False)
@@ -720,8 +733,8 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
         return "unavailable"
 
     server = _get_server(self)
-    plus_pos = (1069, 297) if server == "CN" else (1015, 290)
-    start_sweep_pos = (941, 411) if server == "CN" else (938, 384)
+    plus_pos = {"CN": (1069, 297), "JP": (1042, 281), "Global": (1015, 290)}[server]
+    start_sweep_pos = {"CN": (941, 411), "JP": (940, 376), "Global": (938, 384)}[server]
 
     clicks = min(max(0, int(tickets) - 1), 6)
     if clicks > 0:
