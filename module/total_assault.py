@@ -31,6 +31,7 @@ _LOSE_ENDS = ("total_assault_battle-lost-confirm", "normal_task_fail-confirm")
 # Base 1280x720 UI coordinates with per-server overrides.
 _BASE_UI = {
     "tz_hours": None,
+    "bus_btn": (1195, 576),
     "ticket_region": (938, 108, 1010, 138),
     "search_area": (1000, 120, 1215, 600),
     "row_pitch": 134,
@@ -60,6 +61,7 @@ _SERVER_UI = {
     "JP": {
         **_BASE_UI,
         "tz_hours": 9,
+        "bus_btn": (1200, 640),
         "enter_offset": (30, 16),
         "ocr_offset": (-456, -41, 130, 29),
         "ta_card": (879, 441),
@@ -74,6 +76,7 @@ _SERVER_UI = {
     },
     "Global": {
         **_BASE_UI,
+        "bus_btn": (1200, 640),
         "ticket_region": (895, 105, 1030, 145),
         "search_area": (1000, 120, 1215, 585),
         "enter_offset": (47, 25),
@@ -450,7 +453,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     server = _get_server(self)
     ui = _SERVER_UI[server]
     rgb_reactions = {
-        "main_page": (1195, 576),
+        "main_page": ui["bus_btn"],
         "reward_acquired": (640, 100),
         **{f"formation_edit{i}": (62, 38) for i in (1, 2, 3, 4)},
     }
