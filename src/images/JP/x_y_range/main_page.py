@@ -13,6 +13,7 @@ x_y_range = {
     'full-notice': (400, 280, 880, 390),
     'net-work-unstable': (405, 269, 875, 337),
     'draw-card-point-exchange-to-stone-piece-notice': (378, 220, 892, 291),
+    'account-transfer-notice': (416, 121, 863, 157),
 
     'purchase-pyroxenes-menu': (106, 10, 237, 38),
 

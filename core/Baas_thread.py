@@ -623,7 +623,7 @@ class Baas_thread:
             'main_page_daily-attendance': (640, 360),
             'main_page_item-expire': (925, 119),
             'main_page_skip-notice': (762, 507),
-            'draw-card-point-exchange-to-stone-piece-notice': (933, 155),
+            'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155),
             'normal_task_fight-end-back-to-main-page': (511, 662),
             "main_page_enter-existing-fight": (514, 501),
             'main_page_login-feature': (640, 360),
@@ -693,6 +693,7 @@ class Baas_thread:
                 'main_page_news': (1142, 104),
                 'main_page_attendance-reward': (642, 489),
                 'main_page_download-additional-resources': (769, 535),
+                'main_page_account-transfer-notice': (1006, 138),
             },
             'Global': {
                 'main_page_news': (1239, 50),
