@@ -119,6 +119,51 @@ def match_any_rgb_in_feature(self, featureName):
     return False
 
 
+def match_each_rgb_in_feature(self, featureName: str) -> list[bool]:
+    """Vectorized per-point RGB range check for all coordinates in featureName."""
+    rgb_feature = getattr(self, "rgb_feature", None)
+    if not rgb_feature or featureName not in rgb_feature:
+        return []
+    coords, ranges = rgb_feature[featureName]
+    n = len(coords)
+    if n == 0:
+        return []
+    img = getattr(self, "latest_img_array", None)
+    if img is None or img.ndim < 3 or img.shape[0] == 0 or img.shape[1] == 0:
+        return [False] * n
+    pts = np.trunc(np.asarray(coords, dtype=np.float64) * self.ratio).astype(np.intp)
+    bounds = np.asarray(ranges)
+    cols, rows = pts[:, 0], pts[:, 1]
+    h, w = img.shape[:2]
+    in_bounds = (rows >= 0) & (rows < h) & (cols >= 0) & (cols < w)
+    pixels = img[np.clip(rows, 0, h - 1), np.clip(cols, 0, w - 1)]
+    matched = (
+        in_bounds
+        & (bounds[:, 0] <= pixels[:, 2]) & (pixels[:, 2] <= bounds[:, 1])
+        & (bounds[:, 2] <= pixels[:, 1]) & (pixels[:, 1] <= bounds[:, 3])
+        & (bounds[:, 4] <= pixels[:, 0]) & (pixels[:, 0] <= bounds[:, 5])
+    )
+    return matched.tolist()
+
+
+def get_task_stars_state(self, is_mainline: bool = False) -> tuple[int, int, int]:
+    """Check each of the 3 star sub-objectives ordered from top to bottom.
+
+    Returns:
+        A 3-tuple (star_1, star_2, star_3) where 1 means achieved, 0 means
+        unachieved, and -1 means unknown.
+    """
+    sss_hits = match_each_rgb_in_feature(self, "mainLineTaskSSS" if is_mainline else "sideTaskSSS")
+    nopass_hits = match_each_rgb_in_feature(self, "mainLineTaskNoPass" if is_mainline else "sideTaskNoPass")
+    if len(sss_hits) != 3 or len(nopass_hits) != 3:
+        return (-1, -1, -1)
+    return (
+        1 if sss_hits[0] else (0 if nopass_hits[0] else -1),
+        1 if sss_hits[1] else (0 if nopass_hits[1] else -1),
+        1 if sss_hits[2] else (0 if nopass_hits[2] else -1),
+    )
+
+
 def check_sweep_availability(self, is_mainline=False):
     if is_mainline:
         if match_rgb_feature(self, "mainLineTaskNoPass"):

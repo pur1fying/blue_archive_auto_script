@@ -19,4 +19,5 @@ def implement(self):
         self.logger.warning("1. Story Task is not open or exist in this activity")
         self.logger.warning("2. The function is not implemented, please contact the developer")
         return True
-    return func(self)
+    res = func(self)
+    return bool(self.flag_run) if res is None else res

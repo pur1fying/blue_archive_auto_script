@@ -48,20 +48,25 @@ def to_region(self, region: int, is_normal: bool) -> bool:
 
 
 def to_mission_info(self, mission_button_y=0) -> bool:
-    if color.rgb_in_range(self, 1150, mission_button_y, 40, 50, 70, 80, 85, 95):
+    if mission_button_y > 0 and color.rgb_in_range(self, 1150, mission_button_y, 40, 50, 70, 80, 85, 95):
         # mission locked or not available
         return False
 
-    rgb_possibles = {"event_hard": (1114, mission_button_y), "event_normal": (1114, mission_button_y)}
+    rgb_possibles = (
+        {"event_hard": (1114, mission_button_y), "event_normal": (1114, mission_button_y)}
+        if mission_button_y > 0
+        else None
+    )
     img_ends = [
         "normal_task_task-info",
         "activity_task-info",
         "normal_task_SUB"
     ]
     img_possibles = {
-        'normal_task_select-area': (1114, mission_button_y),
         'normal_task_challenge-menu': (640, 490)
     }
+    if mission_button_y > 0:
+        img_possibles['normal_task_select-area'] = (1114, mission_button_y)
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, True)
     return True
 
@@ -142,7 +147,7 @@ def get_challenge_state(self, challenge_count=1) -> list[int]:
     img_ends = 'normal_task_challenge-menu'
     img_possibles = {
         "normal_task_challenge-button": (536, 302),
-        "activity_quest-challenge-button": (319, 270)
+        "activity_quest-challenge-button": (375, 270)
     }
     picture.co_detect(self, None, None, img_ends, img_possibles, True)
 

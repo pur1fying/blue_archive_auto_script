@@ -672,6 +672,7 @@ class Baas_thread:
             'plot_skip-plot-notice': (770, 519),
             'activity_fight-success-confirm': (640, 663),
             'activity_task-info': (1128, 141),
+            'normal_task_challenge-menu': (640, 490),
             'main_story_episode-info': (917, 161),
             "total_assault_reach-season-highest-record": (640, 528),
             "total_assault_total-assault-info": (1165, 107),

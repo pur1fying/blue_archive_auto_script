@@ -1,5 +1,29 @@
+from __future__ import annotations
+
+import unicodedata
+
 from core.image import compare_image
 from module.explore_tasks.task_utils import *
+
+_SSS_STATE_LABELS = {
+    "sss": "***",
+    "pass": "**-",
+    "no-pass": "---",
+    "unknown": "???",
+}
+
+_STAR_ITEM_LABELS = {
+    1: "*",
+    0: "-",
+    -1: "?",
+}
+
+_CHALLENGE_STATE_LABELS = {
+    1: "O",
+    0: "X",
+    "no-challenge": "/",
+    -1: "?",
+}
 
 
 # korean 11 will be recognized as ll
@@ -38,6 +62,7 @@ def to_activity(self, region=None, skip_first_screenshot=False):
         "normal_task_help": (1017, 131),
         "activity_task-info": (1128, 141),
         "normal_task_task-info": (1126, 115),
+        "normal_task_challenge-menu": (640, 490),
         "activity_play-guide": (1184, 152),
         'main_story_fight-confirm': (1168, 659),
         "main_story_episode-info": (917, 161),
@@ -170,42 +195,197 @@ def start_sweep(self, skip_first_screenshot=False):
 
 # explore activity
 
+def _display_width(text: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
+def _pad_display(text: str, width: int) -> str:
+    return text + " " * max(0, width - _display_width(text))
+
+
+def format_activity_task_state(state: tuple | None) -> str:
+    if state is None:
+        return "/"
+    if len(state) == 3:
+        sss_state, stars_detail, challenge_state = state
+    else:
+        sss_state, challenge_state = state
+        stars_detail = None
+
+    if stars_detail == "no-goals":
+        stars_label = "O  " if sss_state == "sss" else "X  "
+    elif isinstance(stars_detail, tuple) and len(stars_detail) == 3 and stars_detail != (-1, -1, -1):
+        stars_label = "".join(_STAR_ITEM_LABELS.get(v, "?") for v in stars_detail)
+    else:
+        stars_label = _SSS_STATE_LABELS.get(sss_state, "???")
+
+    challenge_label = _CHALLENGE_STATE_LABELS.get(challenge_state, "?")
+    return f"{stars_label}  C: {challenge_label}"
+
+
+def format_activity_summary_table(
+    stage_names: list[str],
+    start_states: dict[int, tuple],
+    end_states: dict[int, tuple],
+) -> list[str]:
+    headers = ("Stage", "Start", "End")
+    rows = []
+    for idx, stage_name in enumerate(stage_names, start=1):
+        rows.append((
+            str(stage_name),
+            format_activity_task_state(start_states.get(idx)),
+            format_activity_task_state(end_states.get(idx)),
+        ))
+    widths = [
+        max([_display_width(headers[col])] + [_display_width(row[col]) for row in rows])
+        for col in range(3)
+    ]
+    border = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
+    header_line = "| " + " | ".join(_pad_display(headers[col], widths[col]) for col in range(3)) + " |"
+    lines = [border, header_line, border]
+    for row in rows:
+        lines.append("| " + " | ".join(_pad_display(row[col], widths[col]) for col in range(3)) + " |")
+    lines.append(border)
+    return lines
+
+
+def log_activity_summary_table(
+    self,
+    title: str,
+    stage_names: list[str],
+    start_states: dict[int, tuple],
+    end_states: dict[int, tuple],
+) -> None:
+    self.logger.info(title)
+    for line in format_activity_summary_table(stage_names, start_states, end_states):
+        self.logger.info(line)
+
+
+def _has_challenge_button(self) -> bool:
+    return (
+        compare_image(self, "activity_quest-challenge-button")
+        or compare_image(self, "normal_task_challenge-button")
+    )
+
+
+def get_activity_stars_detail(
+    self, plot: str, sss_state: str
+) -> tuple[int, int, int] | str | None:
+    """Inspect individual completion status of the 3 star sub-objectives."""
+    if plot not in ("activity_task-info", "normal_task_task-info"):
+        return None
+    if compare_image(self, "activity_task-no-goals"):
+        return "no-goals"
+    stars = color.get_task_stars_state(self, False)
+    if stars == (-1, -1, -1):
+        if sss_state == "sss":
+            return (1, 1, 1)
+        if sss_state == "no-pass":
+            return (0, 0, 0)
+    return stars
+
+
+def get_activity_challenge_state(self, plot: str) -> int | str:
+    """Inspect whether the current activity stage challenge is finished."""
+    if plot not in ("activity_task-info", "normal_task_task-info"):
+        return "no-challenge"
+    if compare_image(self, "activity_task-no-goals"):
+        return "no-challenge"
+    if not _has_challenge_button(self):
+        self.update_screenshot_array()
+        if not _has_challenge_button(self):
+            return "no-challenge"
+    return get_challenge_state(self, 1)[0]
+
+
+def inspect_activity_task_state(
+    self, plot: str
+) -> tuple[str, tuple[int, int, int] | str | None, int | str]:
+    """Detect (sss_state, stars_detail, challenge_state) on an open task-info modal."""
+    sss_state = check_sweep_availability(self, plot)
+    stars_detail = get_activity_stars_detail(self, plot, sss_state)
+    challenge_state = get_activity_challenge_state(self, plot)
+    return sss_state, stars_detail, challenge_state
+
+
+def _is_activity_mission_complete(sss_state: str, challenge_state: int | str) -> bool:
+    return sss_state == "sss" and challenge_state in (1, "no-challenge")
+
+
 def explore_activity_mission(self):
     self.stage_data = get_stage_data(self)
     total_mission = len(self.stage_data["mission"])
+    if total_mission == 0:
+        self.logger.info("No activity mission configured.")
+        return True
+    mission_names = build_activity_task_name_list(total_mission)
+    start_states: dict[int, tuple] = {}
+    end_states: dict[int, tuple] = {}
     self.to_main_page()
     to_activity(self, "mission", True)
     last_target_task = 1
     attempted_tasks = set()
-    while self.flag_run:
-        plot = to_mission_task_info(self, last_target_task, total_mission)
-        res = check_sweep_availability(self, plot)
-        while (res == "sss" or (res == "pass" and last_target_task in attempted_tasks)) and last_target_task <= total_mission - 1:
-            if res == "pass":
-                self.logger.warning(f"Mission {last_target_task} cleared without SSS, moving to next mission")
-            else:
-                self.logger.info("Current mission sss check next mission")
-            to_activity(self, "mission", True)
-            last_target_task += 1
+    try:
+        while self.flag_run and last_target_task <= total_mission:
             plot = to_mission_task_info(self, last_target_task, total_mission)
-            res = check_sweep_availability(self, plot)
-        if last_target_task == total_mission and res == "sss":
-            self.logger.info("All MISSION SSS")
-            return True
-        if last_target_task in attempted_tasks:
-            self.logger.warning(f"Mission {last_target_task} did not reach SSS after attempt ({res}), stopping explore_activity_mission")
-            return True
-        attempted_tasks.add(last_target_task)
-        res = start_mission(self, self.stage_data["mission"][last_target_task - 1])
-        if res == "inadequate_ap":
-            self.logger.warning("inadequate ap")
-            return True
-        tar = "story"
-        if self.stage_data["total_story"] == 0:
-            tar = "challenge"
-        to_activity(self, tar, True)
-        to_activity(self, "mission", True)
-    return False
+            state = inspect_activity_task_state(self, plot)
+            sss_state, _, challenge_state = state
+            if last_target_task not in start_states:
+                start_states[last_target_task] = state
+            end_states[last_target_task] = state
+            stage_label = mission_names[last_target_task - 1]
+            self.logger.info(f"Mission {stage_label} state: {format_activity_task_state(state)}")
+
+            if _is_activity_mission_complete(sss_state, challenge_state):
+                if last_target_task == total_mission:
+                    break
+                self.logger.info(f"Mission {stage_label} complete, check next mission")
+                to_activity(self, "mission", True)
+                last_target_task += 1
+                continue
+
+            if last_target_task in attempted_tasks:
+                if sss_state in ("sss", "pass"):
+                    if last_target_task == total_mission:
+                        self.logger.warning(
+                            f"Mission {stage_label} incomplete after attempt ({format_activity_task_state(state)})"
+                        )
+                        break
+                    self.logger.warning(
+                        f"Mission {stage_label} incomplete after attempt "
+                        f"({format_activity_task_state(state)}), moving to next mission"
+                    )
+                    to_activity(self, "mission", True)
+                    last_target_task += 1
+                    continue
+                self.logger.warning(
+                    f"Mission {stage_label} did not clear after attempt "
+                    f"({format_activity_task_state(state)}), stopping explore_activity_mission"
+                )
+                break
+
+            attempted_tasks.add(last_target_task)
+            res = start_mission(self, self.stage_data["mission"][last_target_task - 1])
+            if res == "inadequate_ap":
+                self.logger.warning("inadequate ap")
+                break
+            tar = "story"
+            if self.stage_data["total_story"] == 0:
+                tar = "challenge"
+            to_activity(self, tar, True)
+            to_activity(self, "mission", True)
+    finally:
+        if start_states:
+            log_activity_summary_table(self, "Activity Mission Summary:", mission_names, start_states, end_states)
+
+    if not self.flag_run:
+        return False
+    if len(end_states) == total_mission and all(
+        _is_activity_mission_complete(end_states[i][0], end_states[i][-1])
+        for i in range(1, total_mission + 1)
+    ):
+        self.logger.info("All MISSION SSS")
+    return True
 
 
 def to_mission_task_info(self, target_index, total_mission):
@@ -277,8 +457,6 @@ def to_challenge_task_info(self, number):
 
 
 def explore_activity_challenge(self):
-    self.to_main_page()
-    to_activity(self, "challenge", True)
     tasks = [
         "challenge2_sss",
         "challenge2_task",
@@ -288,36 +466,64 @@ def explore_activity_challenge(self):
         "challenge4_sss_task"
     ]
     stage_data = get_stage_data(self)
-    for i in range(0, len(tasks)):
-        if not (tasks[i] in stage_data):
-            self.logger.info(f"Activity challenge data [ {tasks[i]} ] not exist, skip.")
-            continue
-        data = tasks[i].split("_")
-        task_number = int(data[0].replace("challenge", ""))
-        to_challenge_task_info(self, task_number)
-        current_task_stage_data = stage_data[tasks[i]]
-        need_fight = False
-        if "task" in data:
-            need_fight = True
-        elif "sss" in data:
-            res = color.check_sweep_availability(self)
-            if res == "sss":
-                self.logger.info("Challenge " + str(task_number) + " sss no need to fight")
-                to_activity(self, "challenge", True)
-                i += 1
-                continue
-            elif res == "no-pass" or res == "pass":
+    active_tasks = []
+    for task_key in tasks:
+        if task_key not in stage_data:
+            self.logger.info(f"Activity challenge data [ {task_key} ] not exist, skip.")
+        else:
+            active_tasks.append(task_key)
+    if not active_tasks:
+        return True
+
+    stage_numbers = sorted({int(t.split("_")[0].replace("challenge", "")) for t in active_tasks})
+    stage_index_map = {num: idx for idx, num in enumerate(stage_numbers, start=1)}
+    stage_names = [f"Challenge {num:02d}" for num in stage_numbers]
+    start_states: dict[int, tuple] = {}
+    end_states: dict[int, tuple] = {}
+
+    self.to_main_page()
+    to_activity(self, "challenge", True)
+    try:
+        for task_key in active_tasks:
+            if not self.flag_run:
+                return False
+            data = task_key.split("_")
+            task_number = int(data[0].replace("challenge", ""))
+            row_idx = stage_index_map[task_number]
+            plot = to_challenge_task_info(self, task_number)
+            state = inspect_activity_task_state(self, plot)
+            sss_state, _, challenge_state = state
+            start_states.setdefault(row_idx, state)
+            end_states[row_idx] = state
+
+            need_fight = False
+            if "sss" in data and sss_state in ("no-pass", "pass"):
                 need_fight = True
-        if need_fight:
-            if not execute_grid_task(self, current_task_stage_data):
-                self.logger.error(f"Skipping task due to error.")
+            if "task" in data and challenge_state not in (1, "no-challenge"):
+                need_fight = True
+
+            if not need_fight:
+                self.logger.info(f"Challenge {task_number} ({task_key}) already finished, no need to fight")
+                to_activity(self, "challenge", True)
                 continue
-            i += 1
-        main_story.auto_fight(self)
-        if self.config.manual_boss:
-            self.click(1235, 41)
-        to_activity(self, "mission", True)
-        to_activity(self, "challenge", True)
+
+            current_task_stage_data = stage_data[task_key]
+            if not execute_grid_task(self, current_task_stage_data):
+                self.logger.error("Skipping task due to error.")
+                self.to_main_page()
+                to_activity(self, "challenge", True)
+                continue
+            main_story.auto_fight(self)
+            if self.config.manual_boss:
+                self.click(1235, 41)
+            to_activity(self, "mission", True)
+            to_activity(self, "challenge", True)
+            plot = to_challenge_task_info(self, task_number)
+            end_states[row_idx] = inspect_activity_task_state(self, plot)
+            to_activity(self, "challenge", True)
+    finally:
+        if start_states:
+            log_activity_summary_table(self, "Activity Challenge Summary:", stage_names, start_states, end_states)
     return True
 
 
@@ -440,7 +646,7 @@ def start_fight(self, i):
 
 
 def check_sweep_availability(self, plot):
-    if plot == "activity_task-info":
+    if plot in ("activity_task-info", "normal_task_task-info"):
         if compare_image(self, "activity_task-no-goals"):
             self.logger.info("Judge Task Without Goal")
             if not color.match_rgb_feature(self, "no-goal-task_passed"):
