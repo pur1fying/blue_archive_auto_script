@@ -441,8 +441,6 @@ def is_sweep_available(self) -> bool:
 def is_reward_claimable(self) -> bool:
     if _has_template(self, "total_assault_receive-reward-grey") and image.compare_image(self, "total_assault_receive-reward-grey"):
         return False
-    if _has_template(self, "total_assault_receive-reward-bright"):
-        return image.compare_image(self, "total_assault_receive-reward-bright")
     return _is_yellow_button(self, 1056, 577)
 
 
