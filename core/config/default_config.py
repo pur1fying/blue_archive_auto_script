@@ -3600,8 +3600,8 @@ STATIC_DEFAULT_CONFIG = '''
         ]
     },
     "current_game_activity": {
-        "CN": "ShesideOutside",
-        "Global": "HighlanderRailroadExplosionIncident",
+        "CN": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics",
+        "Global": "PandemicHazardAMiraclePancake",
         "JP": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics"
     },
     "dailyGameActivity": {

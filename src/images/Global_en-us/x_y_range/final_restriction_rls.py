@@ -20,8 +20,9 @@ x_y_range = {
     "formation-overwrite-success-notice": (396, 317, 882, 354),
     "copy-clear-unit-student-unavailable-notice": (395, 285, 881, 388),
 
-    "best-record": (550, 134, 730, 172),
-    "reward-details": (569, 90, 717, 124)
+    "best-record": (469, 138, 812, 176),
+    "reward-details": (569, 90, 717, 124),
+    "fail-confirm": (692, 637, 832, 676)
 
 }
 

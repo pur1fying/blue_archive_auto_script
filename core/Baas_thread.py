@@ -203,7 +203,11 @@ class Baas_thread:
         self.logger.info(f"Screen Size Ratio synced: {self.ratio}")
 
     def update_screenshot_array(self):
-        self.latest_img_array = self.get_screenshot_array()
+        img = self.get_screenshot_array()
+        if img is None:
+            self.logger.warning("Screenshot capture returned None; keeping previous frame.")
+            return
+        self.latest_img_array = img
 
     def signal_stop(self):
         self.flag_run = False
@@ -612,12 +616,13 @@ class Baas_thread:
             'main_page_game-download-resource-notice': (761, 504),
             'main_page_game-download-resource-notice2': (761, 504),
             'main_page_game-download-resource-notice3': (761, 504),
+            'main_page_net-work-unstable': (767, 501),
             "main_page_privacy-policy": (772, 501),
             'main_page_quick-home': (1236, 31),
             'main_page_daily-attendance': (640, 360),
             'main_page_item-expire': (925, 119),
             'main_page_skip-notice': (762, 507),
-            'draw-card-point-exchange-to-stone-piece-notice': (933, 155),
+            'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155),
             'normal_task_fight-end-back-to-main-page': (511, 662),
             "main_page_enter-existing-fight": (514, 501),
             'main_page_login-feature': (640, 360),
@@ -628,6 +633,7 @@ class Baas_thread:
             'normal_task_task-finish': (1038, 662),
             'normal_task_prize-confirm': (776, 655),
             'normal_task_fail-confirm': (643, 658),
+            'final_restriction_rls_fail-confirm': (772, 658),
             'normal_task_fight-task-info': (420, 592),
             "normal_task_sweep-complete": (643, 585),
             "normal_task_start-sweep-notice": (887, 164),
@@ -667,6 +673,13 @@ class Baas_thread:
             "total_assault_reach-season-highest-record": (640, 528),
             "total_assault_total-assault-result": (640, 568),
             "total_assault_total-assault-info": (1165, 107),
+            "final_restriction_rls_formation-overwrite-success-notice": (640, 503),
+            "final_restriction_rls_formation-overwrite-notice": (517, 574),
+            "final_restriction_rls_formation-overwrite-menu": (1222, 99),
+            "final_restriction_rls_copy-clear-unit-student-unavailable-notice": (517, 498),
+            "final_restriction_rls_reward-details": (1126, 109),
+            "final_restriction_rls_clear-unit-menu": (1104, 135),
+            "final_restriction_rls_best-record": (640, 537),
             "cafe_cafe-reward-status": (985, 147),
         }
         update = {
@@ -680,10 +693,13 @@ class Baas_thread:
                 'main_page_news': (1142, 104),
                 'main_page_attendance-reward': (642, 489),
                 'main_page_download-additional-resources': (769, 535),
+                'main_page_account-transfer-notice': (1006, 138),
             },
             'Global': {
                 'main_page_news': (1239, 50),
                 'main_page_login-store': (883, 162),
+                'main_page_notice2': (936, 96),
+                'main_page_welcome-reward': (640, 548),
                 'main_page_insufficient-inventory-space': (912, 140),
                 'main_page_Failed-to-convert-errorResponse': (641, 511),
             }
@@ -694,6 +710,7 @@ class Baas_thread:
             'area_rank_up': (640, 100),
             'level_up': (640, 200),
             'reward_acquired': (640, 100),
+            'story_spoiler_warning': (508, 658),
             # "fighting_feature": (1226, 51)
         }
         picture.co_detect(self, ["main_page"], rgb_possibles, None, img_reactions, skip_first_screenshot,

@@ -41,13 +41,22 @@ class NemuScreenshot:
             raise Exception("Invalid serial. Unable to use Init NemuScreenshot.")
 
     def screenshot(self):
-        for i in range(3):
+        retry_timeouts = (0.5, 1.0, 2.0)
+        last_err = None
+        for i, timeout in enumerate(retry_timeouts):
             try:
                 if i > 0:
-                    self.logger.warning("Retry : " + str(i))
-                return self.nemu_client.screenshot()
+                    self.logger.warning(f"Retry : {i} (timeout={timeout}s)")
+                return self.nemu_client.screenshot(timeout=timeout)
             except Exception as e:
+                last_err = e
                 self.logger.warning("Fail to call nemu screenshot.")
-                self.logger.warning(e.__str__())
+                self.logger.warning(repr(e))
+                if i + 1 < len(retry_timeouts):
+                    try:
+                        self.nemu_client.reconnect()
+                    except Exception as reconnect_err:
+                        self.logger.warning(f"Fail to reconnect nemu client: {repr(reconnect_err)}")
+        raise NemuIpcError(f"Fail to call nemu screenshot after {len(retry_timeouts)} attempts: {repr(last_err)}")
 
 

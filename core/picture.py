@@ -222,10 +222,16 @@ def deal_with_pop_ups(self, pop_ups_rgb_reactions: dict = None, pop_ups_img_reac
         common_task_img_reactions.update(pop_ups_img_reactions)
     for rgb_feature, click in common_task_img_reactions.items():
         if image.compare_image(self, rgb_feature):
-            self.logger.info("find " + rgb_feature)
             if rgb_feature == "activity_choose-buff":
+                self.logger.info("find " + rgb_feature)
                 choose_buff(self)
             if click[0] >= 0 and click[1] >= 0:
+                last_pos = getattr(self, "last_click_position", (0, 0))
+                if (time.time() - getattr(self, "last_click_time", 0) <= 2
+                    and last_pos[0] == click[0] and last_pos[1] == click[1]
+                    and getattr(self, "last_click_name", "") == rgb_feature):
+                    return True, rgb_feature
+                self.logger.info("find " + rgb_feature)
                 self.click(click[0], click[1])
                 self.last_click_time = time.time()
                 self.last_click_position = (click[0], click[1])
@@ -276,19 +282,22 @@ GAME_ONE_TIME_POP_UPS = {
         'main_page_news2': (1142, 104),
         'main_page_item-expire': (925, 119),
         'main_page_renewal-month-card': (927, 109),
-        'draw-card-point-exchange-to-stone-piece-notice': (933, 155)
+        'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },
     'JP': {
         'main_page_news': (1142, 104),
-        'draw-card-point-exchange-to-stone-piece-notice': (933, 155)
+        'main_page_account-transfer-notice': (1006, 138),
+        'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },
     'Global': {
         'main_page_news': (1239, 50),
+        'main_page_notice2': (936, 96),
+        'main_page_welcome-reward': (640, 548),
         'main_page_item-expired-notice': (922, 159),
         'main_page_item-expiring-notice': (931, 132),
         'main_page_Failed-to-convert-errorResponse': (641, 511),
         'main_page_Failed-to-receive-Platform-Steam-GetEntitlementsAsJsonArray': (641, 511),
         'main_page_Failed-to-request-prices': (641, 511),
-        'draw-card-point-exchange-to-stone-piece-notice': (933, 155)
+        'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     }
 }
