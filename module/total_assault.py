@@ -31,7 +31,7 @@ _LOSE_ENDS = ("total_assault_battle-lost-confirm", "normal_task_fail-confirm")
 # Base 1280x720 UI coordinates with per-server overrides.
 _BASE_UI = {
     "tz_hours": None,
-    "ticket_region": (915, 105, 1010, 140),
+    "ticket_region": (938, 108, 1010, 138),
     "search_area": (1000, 120, 1215, 600),
     "row_pitch": 134,
     "ongoing_btn": (1157, 219),
@@ -532,6 +532,19 @@ def to_reward_tab(self, reward_kind: str, skip_first_screenshot=False):
 
 # --- Atomic actions ---
 
+def _dismiss_menu_popups(self) -> bool:
+    """Dismiss delayed post-battle overlays that can appear shortly after returning to menu."""
+    if getattr(self, "latest_img_array", None) is None:
+        return False
+    if any(
+        image.compare_image(self, n)
+        for n in ("total_assault_reach-season-highest-record", "total_assault_total-assault-result")
+    ):
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        return True
+    return False
+
+
 def find_difficulty(self, difficulty_key: str, max_swipe=6):
     """Locate an unlocked difficulty enter-button center (bx, by) via swipe_search_target_str, or None."""
     difficulties = _get_difficulties(self)
@@ -542,10 +555,12 @@ def find_difficulty(self, difficulty_key: str, max_swipe=6):
     ui = _SERVER_UI[_get_server(self)]
     search_area, (cx_off, cy_off) = ui["search_area"], ui["enter_offset"]
 
-    # Unlocked rows sit at the top; recover upward first when only locked rows are in view.
+    # Unlocked rows sit at the top; dismiss delayed post-battle popups or recover upward when none are visible.
     for _ in range(3):
         if _find_enter_buttons(self, search_area):
             break
+        if _dismiss_menu_popups(self):
+            continue
         self.swipe(950, 260, 950, 560, duration=0.6, post_sleep_time=0.8)
         self.update_screenshot_array()
 
@@ -596,6 +611,11 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
     if done:
         return best_idx, best_pos
 
+    if not rows and _dismiss_menu_popups(self):
+        rows, done, _ = _probe_screen()
+        if done:
+            return best_idx, best_pos
+
     # Recover upward (up to 5 swipes to cover LUNATIC -> NORMAL) when below maxx_idx or in all-locked rows.
     if (not rows) or (min(r[0] for r in rows) > maxx_idx):
         for _ in range(5):
@@ -636,6 +656,7 @@ def _run_single_battle(self) -> str:
         img_reactions={
             "total_assault_edit-force": sortie_pos,
             "total_assault_use-ticket-notice": (767, 498),
+            "total_assault_use-ticket-notice-insurance": (767, 498),
             "total_assault_enter-fight-without-further-editing-notice": (767, 498),
             "main_page_skip-notice": (769, 503),
             "plot_menu": (1202, 37),

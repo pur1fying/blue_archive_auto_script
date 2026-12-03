@@ -17,6 +17,7 @@ x_y_range = {
     'receive-reward-grey': (1027, 563, 1086, 594),
     'enter-fight-without-further-editing-notice': (400, 305, 879, 366),
     'use-ticket-notice': (438, 330, 841, 390),
+    'use-ticket-notice-insurance': (438, 319, 841, 379),
     'give-up-practice-notice': (449, 321, 814, 350),
     'battle-lost-confirm': (615, 643, 665, 672),
     'battle-win-confirm': (1148, 651, 1190, 676),
@@ -25,5 +26,6 @@ x_y_range = {
     'give-up-notice': (401, 286, 879, 379),
     'win-reward-confirm': (747, 643, 797, 672),
     'total-assault-result': (552, 114, 728, 145),
+    'reach-season-highest-record': (483, 152, 788, 184),
     'off-season': (860, 240, 1060, 415),
 }
