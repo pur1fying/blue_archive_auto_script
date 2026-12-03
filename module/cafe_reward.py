@@ -66,7 +66,7 @@ def to_cafe(self, skip_first_screenshot=False):
         'relationship_rank_up': (640, 360)
     }
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
-    picture.co_detect(self, 'cafe', rgb_possibles, 'cafe_menu', img_possibles, skip_first_screenshot)
+    picture.co_detect(self, None, rgb_possibles, 'cafe_menu', img_possibles, skip_first_screenshot)
 
 
 def to_no2_cafe(self):
@@ -582,13 +582,13 @@ def get_invitation_ticket_next_time(self):
             candidates='0123456789:'
         )
         if res.count(":") != 2:
-            return None
-        res = res.split(":")
-        for j in range(0, len(res)):
-            if res[j][0] == "0":
-                res[j] = res[j][1:]
+            continue
+        parts = res.split(":")
         try:
-            return int(res[0]) * 3600 + int(res[1]) * 60 + int(res[2])
+            hours, minutes, seconds = int(parts[0]), int(parts[1]), int(parts[2])
         except ValueError:
-            pass
-    return 0
+            continue
+        if 0 <= hours <= 24 and 0 <= minutes < 60 and 0 <= seconds < 60:
+            return hours * 3600 + minutes * 60 + seconds
+    self.logger.warning("Failed to recognize invitation ticket cooldown time.")
+    return None
