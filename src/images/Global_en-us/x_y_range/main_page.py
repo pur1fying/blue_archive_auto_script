@@ -14,6 +14,8 @@ x_y_range = {
     'back-arrow': (37, 20, 80, 57),
     "enter-existing-fight": (466, 293, 805, 370),
     "notice": (580, 145, 699, 177),
+    "notice2": (593, 80, 689, 112),
+    "welcome-reward": (510, 105, 768, 137),
     "return-to-title-1": (464, 291, 810, 383),
     "return-to-title-2": (464, 291, 810, 383),
     'store-service-unavailable': (400, 300, 900, 370),
