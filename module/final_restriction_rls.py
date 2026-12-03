@@ -21,6 +21,14 @@ FINAL_RESTRICTION_RLS_MAX_STAGE = 124
 FINAL_RESTRICTION_RLS_MAX_STAGE_LIST = [24, 49, 74, 99, 124]
 FINAL_RESTRICTION_RLS_PIXEL_STAGE_NOT_SELECTED = [66, 126, 60, 146, 128, 188]
 FINAL_RESTRICTION_RLS_PIXEL_STAGE_SELECTED = [184, 224, 178, 218, 204, 255]
+FINAL_RESTRICTION_RLS_PIXEL_STAGE_CLEARED_NOT_SELECTED = [145, 183, 165, 208, 200, 245]
+FINAL_RESTRICTION_RLS_OCR_LANGUAGE_BY_IDENTIFIER = {
+    "CN": "zh-cn",
+    "JP": "ja-jp",
+    "Global_en-us": "en-us",
+    "Global_zh-tw": "zh-tw",
+    "Global_ko-kr": "ko-kr",
+}
 # Top-right battle pause button (white face + dark || bars) at y=48; appears
 # only after the battle intro animation and speed-button white flash settle.
 FINAL_RESTRICTION_RLS_BATTLE_PAUSE_POINTS = [[1216, 48], [1227, 48], [1237, 48], [1248, 48]]
@@ -153,11 +161,16 @@ def _parse_battle_open_time(text, now=None):
     return start, end
 
 
-def _parse_highest_passed_stage(text):
+def _extract_highest_passed_stage_prefix(text):
     text = (text or "").strip()
-    if '(' in text:
-        text = text.split('(', 1)[0].strip()
-    match = re.search(r'\d+', text)
+    text = re.split(r'[(\uff08]', text, maxsplit=1)[0].strip()
+    text = re.sub(r'\d+\s*:\s*\d{2}.*', '', text).strip()
+    return text
+
+
+def _parse_highest_passed_stage(text):
+    prefix = _extract_highest_passed_stage_prefix(text)
+    match = re.search(r'\d+', prefix)
     if not match:
         return 0
     stage = int(match.group(0))
@@ -192,7 +205,7 @@ def detect_battle_next_open_time(self):
 
 def detect_battle_open_time(self):
     self.logger.info("Detect Battle Open Time")
-    ocr_region = (136, 653, 410, 680)
+    ocr_region = (124, 653, 410, 680) if getattr(self, "identifier", None) == "Global_en-us" else (136, 653, 410, 680)
     last_text = ""
     for attempt in range(3):
         if attempt > 0:
@@ -489,7 +502,8 @@ def get_stage_index_boxes(self):
     ret = []
     colors = [
         FINAL_RESTRICTION_RLS_PIXEL_STAGE_NOT_SELECTED,
-        FINAL_RESTRICTION_RLS_PIXEL_STAGE_SELECTED
+        FINAL_RESTRICTION_RLS_PIXEL_STAGE_SELECTED,
+        FINAL_RESTRICTION_RLS_PIXEL_STAGE_CLEARED_NOT_SELECTED,
     ]
     start_x = 574
     end_x = 1223
@@ -497,27 +511,37 @@ def get_stage_index_boxes(self):
     i = start_x
     cnt = 0
     max_pixel_cnt = 100
-    last_valid_type = 0
+    last_valid_type = -1
     while i <= end_x:
-        temp = colors[last_valid_type]
-        if rgb_in_range(self, i, y, temp[0], temp[1], temp[2], temp[3], temp[4], temp[5]):
+        matched_type = -1
+        if last_valid_type != -1:
+            temp = colors[last_valid_type]
+            if rgb_in_range(self, i, y, temp[0], temp[1], temp[2], temp[3], temp[4], temp[5]):
+                matched_type = last_valid_type
+        if matched_type == -1:
+            for t, temp in enumerate(colors):
+                if t == last_valid_type:
+                    continue
+                if rgb_in_range(self, i, y, temp[0], temp[1], temp[2], temp[3], temp[4], temp[5]):
+                    matched_type = t
+                    break
+        if matched_type == -1:
+            # do not match any color
+            cnt = 0
+            last_valid_type = -1
+        elif matched_type == last_valid_type:
             # match last color
             cnt += 1
             if cnt == max_pixel_cnt:
-                ret.append((i-max_pixel_cnt, last_valid_type))
+                ret.append((i - max_pixel_cnt, last_valid_type))
         else:
-            temp = colors[last_valid_type ^ 1]
-            if rgb_in_range(self, i, y, temp[0], temp[1], temp[2], temp[3], temp[4], temp[5]):
-                # match another color
-                cnt = 1
-                last_valid_type ^= 1
-            else:
-                # do not match any color
-                cnt = 0
+            # match another color
+            cnt = 1
+            last_valid_type = matched_type
         i += 1
     return ret
 
-def _flatten_stage_index_bg(crop_bgr, is_selected):
+def _flatten_stage_index_bg(crop_bgr, is_selected, is_cleared=False):
     """
     Preserve stage-index digit pixels (including anti-aliased edges) and flatten
     non-digit background pixels (diagonal background split, top-left slanted
@@ -539,6 +563,16 @@ def _flatten_stage_index_bg(crop_bgr, is_selected):
         is_red_dot = (r > 200) & (g < 80) & (b < 80)
         is_digit = (g < 185) & (r < 195) & (b < 225) & (~is_red_dot)
         out[~is_digit] = (244, 199, 204)  # BGR of RGB(204, 199, 244)
+    elif is_cleared:
+        # Cleared unselected card: dark navy digits (~33, 37, 60) on bright silver-blue (~169, 189, 225).
+        # Exclude pure red Pointer Location dots and flatten background/glow and the top-left
+        # slanted border wedge to uniform card fill.
+        is_red_dot = (r > 200) & (g < 80) & (b < 80)
+        is_digit = (r < 155) & (g < 175) & (b < 205) & (~is_red_dot)
+        out[~is_digit] = (225, 189, 169)  # BGR of RGB(169, 189, 225)
+        if out.shape[0] >= 16 and out.shape[1] >= 32:
+            yy, xx = np.ogrid[:out.shape[0], :out.shape[1]]
+            out[(yy + 2 * xx) < 9] = (225, 189, 169)
     else:
         # Unselected card: neutral light-grey digits (~157, 162, 177; B-R ~= 20)
         # over blue-purple background on both sides of the diagonal (R <= 111; B-R = 57..63).
@@ -576,14 +610,16 @@ def select_accurate_stage(self, target_stage_index, stage_region_index):
             continue
         detected = []
         for box in boxes:
-            # Keep an 80px wide crop for 2- and 3-digit stages (01-124), and flatten
-            # non-digit background pixels by selection state before single-line OCR.
-            is_selected = bool(box[1])
+            # Keep a 56px wide crop (safely fits 2- and 3-digit stages 01-124 while avoiding
+            # excessive empty right padding that causes single-line CTC repeats/drops), and
+            # flatten non-digit background pixels by selection/cleared state before OCR.
+            is_selected = box[1] == 1
+            is_cleared = box[1] == 2
             number = self.ocr.recognize_int(
                 self,
-                (box[0], 476, min(1280, box[0] + 80), 504),
+                (box[0], 476, min(1280, box[0] + 56), 504),
                 "Final Restriction Rls Stage Index",
-                preprocess_img=lambda img, sel=is_selected: _flatten_stage_index_bg(img, sel)
+                preprocess_img=lambda img, sel=is_selected, clr=is_cleared: _flatten_stage_index_bg(img, sel, clr)
             )
             if _min <= number <= _max:
                 detected.append((box, number))
@@ -641,9 +677,14 @@ def select_accurate_stage(self, target_stage_index, stage_region_index):
     # Android touch-indicator overlays (e.g. Pointer Location) never pollute the check.
     click_x, click_y = target_box[0] + 45, 486
     check_points = [[target_box[0] + 66, 472], [target_box[0] + 78, 472]]
+    not_selected_rgb = (
+        FINAL_RESTRICTION_RLS_PIXEL_STAGE_CLEARED_NOT_SELECTED
+        if target_box[1] == 2
+        else FINAL_RESTRICTION_RLS_PIXEL_STAGE_NOT_SELECTED
+    )
     self.rgb_feature["final-restriction-rls-target-stage-not-selected"] = [
         check_points,
-        [FINAL_RESTRICTION_RLS_PIXEL_STAGE_NOT_SELECTED, FINAL_RESTRICTION_RLS_PIXEL_STAGE_NOT_SELECTED]
+        [not_selected_rgb, not_selected_rgb]
     ]
     self.rgb_feature["final-restriction-rls-target-stage-selected"] = [
         check_points,
@@ -779,13 +820,36 @@ def get_highest_passed_stage(self):
     to_page_reward_details(self)
     region = {
         "CN": (535, 549, 725, 575),
-        "Global_en-us": (559, 549, 805, 575),
-        "Global_ko-kr": (535, 549, 725, 575),
+        "Global_en-us": (555, 549, 805, 575),
+        "Global_ko-kr": (524, 549, 725, 575),
         "Global_zh-tw": (538, 549, 725, 575),
         "JP": (535, 549, 745, 575),
     }[self.identifier]
-    text = self.ocr.get_region_res(self, region, "en-us", "Final Restriction Rls Highest Passed Stage", "0123456789():.", filter_score=0.5)
-    ret = _parse_highest_passed_stage(text)
+    ocr_lang = getattr(self, "ocr_language", None)
+    language = (
+        ocr_lang
+        if ocr_lang and ocr_lang != "None"
+        else FINAL_RESTRICTION_RLS_OCR_LANGUAGE_BY_IDENTIFIER.get(self.identifier, "en-us")
+    )
+    ret = 0
+    for attempt in range(3):
+        if attempt > 0:
+            self.update_screenshot_array()
+        text = self.ocr.get_region_res(
+            self,
+            region,
+            language,
+            "Final Restriction Rls Highest Passed Stage",
+            "",
+            filter_score=0.2,
+        )
+        prefix = _extract_highest_passed_stage_prefix(text)
+        ret = _parse_highest_passed_stage(text)
+        if ret > 0 or not re.search(r'\d+', prefix):
+            break
+        self.logger.warning(
+            f"Out-of-range Final Restriction Rls highest passed stage OCR [{text}], retrying ({attempt + 1}/3)"
+        )
     self.logger.info(f"Passed Highest Stage : [ {ret} ]")
     set_final_restriction_rls_config_info(self, "passed_stage", ret)
     to_page_select_stage_menu(self)

@@ -88,6 +88,20 @@ def test_parse_highest_passed_stage():
     # Dropped '(' with trailing date must not clamp year/date garbage to 124
     assert frr._parse_highest_passed_stage("20261128") == 0
     assert frr._parse_highest_passed_stage("49 2026/11/28") == 49
+    # All 5 server formats: CN, JP, Global_en-us, Global_zh-tw, Global_ko-kr
+    assert frr._parse_highest_passed_stage("62阶 (04:06.567)") == 62
+    assert frr._parse_highest_passed_stage("62阶（04:06.567）") == 62
+    assert frr._parse_highest_passed_stage("24段階 (01:23.456)") == 24
+    assert frr._parse_highest_passed_stage("クリア記録がありません。") == 0
+    assert frr._parse_highest_passed_stage("Stage 16 (02:03.333)") == 16
+    assert frr._parse_highest_passed_stage("16 (02:03.333)") == 16
+    assert frr._parse_highest_passed_stage("12階段(02:17.100)") == 12
+    # Korean dict lacks '('; strip MM:SS timestamp so stage digits extract cleanly and time never leaks
+    assert frr._parse_highest_passed_stage("62단계 04:06 567") == 62
+    assert frr._parse_highest_passed_stage("16단계102:033332") == 16
+    assert frr._parse_highest_passed_stage("단계 04:06") == 0
+    assert frr._parse_highest_passed_stage("단계102:033332") == 0
+    assert frr._parse_highest_passed_stage("623(04:06.567)") == 0
 
 
 def test_log_clear_unit_info_does_not_let_later_empty_row_override_valid_row():
@@ -798,3 +812,126 @@ def test_get_open_state_and_implement_graceful_fallback_without_state_close_asse
     monkeypatch.setattr(frr, "detect_battle_next_open_time", lambda self: future)
     assert frr.implement(baas_jp) is True
     assert baas_jp.next_time > 0
+
+
+def test_get_highest_passed_stage_uses_native_language_and_retries_out_of_range(monkeypatch):
+    monkeypatch.setattr(frr, "to_page_reward_details", lambda self: None)
+    monkeypatch.setattr(frr, "to_page_select_stage_menu", lambda self: None)
+
+    cases = [
+        ("CN", "zh-cn", (535, 549, 725, 575), ["62阶 (04:06.567)"], 62),
+        ("JP", "ja-jp", (535, 549, 745, 575), ["24段階(02:12.900)"], 24),
+        ("Global_en-us", "en-us", (555, 549, 805, 575), ["Stage 16 (02:03.333)"], 16),
+        ("Global_zh-tw", "zh-tw", (538, 549, 725, 575), ["16階段(02:03.333）"], 16),
+        ("Global_ko-kr", "ko-kr", (524, 549, 725, 575), ["16단계102:033332"], 16),
+        ("CN", "zh-cn", (535, 549, 725, 575), ["623(04:06.567)", "62阶 (04:06.567)"], 62),
+        ("JP", "ja-jp", (535, 549, 745, 575), ["クリア記録がありません。"], 0),
+    ]
+    for ident, expected_lang, expected_region, responses, expected_stage in cases:
+        calls = []
+        updates = []
+        cfg = {}
+        it = iter(responses)
+
+        class _FakeOcr:
+            def get_region_res(self, baas, region, language, log_info="", candidates="", filter_score=0.2):
+                calls.append((region, language, candidates, filter_score))
+                return next(it)
+
+        baas = SimpleNamespace(
+            identifier=ident,
+            ocr_language=expected_lang,
+            ocr=_FakeOcr(),
+            logger=_DummyLogger(),
+            config=SimpleNamespace(final_restriction_rls=cfg),
+            config_set=SimpleNamespace(set=lambda k, v: cfg.update(v)),
+            update_screenshot_array=lambda: updates.append(1),
+        )
+        assert frr.get_highest_passed_stage(baas) == expected_stage
+        assert cfg["passed_stage"] == expected_stage
+        assert len(calls) == len(responses)
+        assert len(updates) == len(responses) - 1
+        for reg, lang, candidates, _ in calls:
+            assert reg == expected_region
+            assert lang == expected_lang
+            assert candidates == ""
+
+    # detect_battle_open_time uses x1=124 for Global_en-us (shorter "Period" label) and x1=136 elsewhere
+    for ident, exp_x1 in [("Global_en-us", 124), ("CN", 136), ("JP", 136), ("Global_zh-tw", 136), ("Global_ko-kr", 136)]:
+        seen_regions = []
+        cfg = {}
+
+        class _OpenOcr:
+            def get_region_res(self, baas, region, language, log_info="", candidates="", filter_score=0.2):
+                seen_regions.append(region)
+                return "11/11 10:00 - 12/08 02:59"
+
+        baas = SimpleNamespace(
+            identifier=ident,
+            ocr=_OpenOcr(),
+            logger=_DummyLogger(),
+            config=SimpleNamespace(final_restriction_rls=cfg),
+            config_set=SimpleNamespace(set=lambda k, v: cfg.update(v)),
+            update_screenshot_array=lambda: None,
+        )
+        assert frr.detect_battle_open_time(baas) is not None
+        assert seen_regions == [(exp_x1, 653, 410, 680)]
+
+
+def test_get_stage_index_boxes_and_select_cleared_unselected_card(monkeypatch):
+    # Synthetic 1280x720 strip containing: cleared-unselected (Type 2), uncleared-unselected (Type 0), selected (Type 1)
+    img = np.zeros((720, 1280, 3), dtype=np.uint8)
+    # BGR for RGB(169, 189, 225) at x=644..749 (106 px)
+    img[470:505, 644:750] = (225, 189, 169)
+    # BGR for RGB(79, 95, 137) at x=755..860 (106 px)
+    img[470:505, 755:861] = (137, 95, 79)
+    # BGR for RGB(204, 199, 244) at x=866..971 (106 px)
+    img[470:505, 866:972] = (244, 199, 204)
+
+    baas = SimpleNamespace(latest_img_array=img, ratio=1.0)
+    boxes = frr.get_stage_index_boxes(baas)
+    assert boxes == [(643, 2), (754, 0), (865, 1)]
+
+    # Flatten cleared unselected card: preserves dark navy digits, flattens silver-blue bg and red dot
+    cleared = np.full((10, 10, 3), (225, 189, 169), dtype=np.uint8)
+    cleared[2:4, 6:8] = (0, 0, 255)    # Pointer Location red dot
+    cleared[4:6, 2:4] = (60, 37, 33)   # BGR of dark navy digit RGB(33, 37, 60)
+    flat_c = frr._flatten_stage_index_bg(cleared, is_selected=False, is_cleared=True)
+    assert np.all(flat_c[4:6, 2:4] == (60, 37, 33))
+    assert np.all(flat_c[2:4, 6:8] == (225, 189, 169))
+    assert np.all(flat_c[0:2, 0:2] == (225, 189, 169))
+
+    # select_accurate_stage must use CLEARED_NOT_SELECTED RGB when clicking a Type 2 box
+    captured = {}
+
+    class _FakeOcr:
+        def __init__(self):
+            self.vals = iter([62, 63, 64])
+
+        def recognize_int(self, baas_obj, region, log_info="", preprocess_img=None):
+            if preprocess_img is not None:
+                preprocess_img(cleared)
+            return next(self.vals)
+
+    baas_sel = SimpleNamespace(
+        latest_img_array=img,
+        ratio=1.0,
+        logger=_DummyLogger(),
+        ocr=_FakeOcr(),
+        rgb_feature={},
+        swipe=lambda *a, **k: None,
+        update_screenshot_array=lambda: None,
+    )
+
+    def _fake_co_detect(self, rgb_end=None, rgb_possibles=None, **kw):
+        captured["not_sel_rgb"] = self.rgb_feature["final-restriction-rls-target-stage-not-selected"][1]
+        captured["click"] = rgb_possibles["final-restriction-rls-target-stage-not-selected"]
+        return rgb_end
+
+    monkeypatch.setattr(frr, "co_detect", _fake_co_detect)
+    assert frr.select_accurate_stage(baas_sel, 62, 2) is True
+    assert captured["not_sel_rgb"] == [
+        frr.FINAL_RESTRICTION_RLS_PIXEL_STAGE_CLEARED_NOT_SELECTED,
+        frr.FINAL_RESTRICTION_RLS_PIXEL_STAGE_CLEARED_NOT_SELECTED,
+    ]
+    assert captured["click"] == (643 + 45, 486)
