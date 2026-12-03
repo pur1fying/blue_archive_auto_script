@@ -18,9 +18,14 @@ def get_purchase_state(self):
     return picture.co_detect(self, None, None, img_ends, None, False)
 
 def to_common_shop(self, skip_first_screenshot=False):
+    shop_x = {
+        'CN': 799,
+        'Global': 765,
+        'JP': 765,
+    }
     img_ends = "shop_menu"
     rgb_possibles = {
-        "main_page": (799, 653),
+        "main_page": (shop_x[self.server], 653),
         "reward_acquired": (640, 89)
     }
     img_possibles = {

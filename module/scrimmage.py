@@ -113,7 +113,7 @@ def scrimmage_common_operation(self, a, b):
 
 def to_scrimmage(self, num, skip_first_screenshot=False):
     select_scrimmage_y = [0, 206, 309, 418]
-    rgb_possibles = {"main_page": (1198, 580)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_ends = "scrimmage_level-list"
     img_possibles = {
         "main_page_bus": (716, 599),
@@ -138,7 +138,7 @@ def to_choose_scrimmage(self, skip_first_screenshot=False):
         "scrimmage_task-info": (1129, 142),
         "scrimmage_purchase-scrimmage-ticket": (886, 162),
     }
-    rgb_possibles = {"main_page": (1198, 580)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
 

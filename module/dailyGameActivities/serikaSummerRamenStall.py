@@ -24,7 +24,7 @@ def startGame(self):
     }
     img_ends = "dailyGameActivity_game-playing-feature"
     rgb_possibles = {
-        "main_page": (1195, 574),
+        "main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server],
     }
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
 

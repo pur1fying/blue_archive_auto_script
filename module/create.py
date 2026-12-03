@@ -252,7 +252,7 @@ def select_item(self, check_state, item_name, weight):
 def to_manufacture_store(self, skip_first_screenshot=False):
     crafting_x = {
         'CN': 680,
-        'Global': 680,
+        'Global': 652,
         'JP': 652,
     }
     rgb_possibles = {

@@ -33,7 +33,7 @@ def implement(self):
 
 
 def to_group_story(self, _from="main"):
-    rgb_possibles = {'main_page': (1196, 572)}
+    rgb_possibles = {'main_page': picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_ends = "group_story_menu"
     img_possibles = {
         "main_page_bus": (1091, 260),

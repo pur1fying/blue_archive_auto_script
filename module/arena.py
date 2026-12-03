@@ -109,7 +109,7 @@ def collect_tactical_challenge_reward(self):
 def to_tactical_challenge(self, skip_first_screenshot=False):
     rgb_possibles = {
         'reward_acquired': (640, 96),
-        'main_page': (1195, 576),
+        'main_page': picture.MAIN_PAGE_BUS_BUTTON[self.server],
     }
     img_ends = 'arena_menu'
     img_possibles = {

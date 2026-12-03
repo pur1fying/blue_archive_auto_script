@@ -283,7 +283,7 @@ def test_to_page_select_stage_menu_uses_server_bus_position(monkeypatch):
         baas = SimpleNamespace(server=server)
         frr.to_page_select_stage_menu(baas)
         assert captured["rgb_possibles"] == {
-            "main_page": (1195, 576),
+            "main_page": frr.MAIN_PAGE_BUS_BUTTON[server],
             "story_spoiler_warning": (772, 658),
         }
         assert captured["img_possibles"]["main_page_bus"] == bus_pos

@@ -70,7 +70,7 @@ def to_hard_event(self, skip_first_screenshot=False):
     rgb_ends = ['event_hard']
     rgb_reactions = {
         "event_normal": (1064, 165),
-        "main_page": (1198, 580),
+        "main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server],
         "level_up": (640, 200),
     }
     img_reactions = {
@@ -98,7 +98,7 @@ def to_normal_event(self: Baas_thread, skip_first_screenshot=False):
     rgb_ends = ['event_normal']
     rgb_reactions = {
         "event_hard": (805, 165),
-        "main_page": (1198, 580),
+        "main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server],
         "level_up": (640, 200),
     }
     img_reactions = {

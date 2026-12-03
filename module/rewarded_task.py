@@ -149,7 +149,7 @@ def bounty_common_operation(self, a, b):
 
 BOUNTY_BUTTON_Y = {
     "CN": 431,
-    "Global": 431,
+    "Global": 378,
     "JP": 378
 }
 
@@ -170,7 +170,7 @@ def to_bounty(self, num, skip_first_screenshot=False):
         "normal_task_sweep-complete": (643, 585),
         "normal_task_start-sweep-notice": (887, 164)
     }
-    rgb_possibles = {"main_page": (1198, 580)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
 
@@ -186,7 +186,7 @@ def to_choose_bounty(self):
         "rewarded_task_help": (1014, 135),
         "rewarded_task_purchase-bounty-ticket-notice": (888, 163),
     }
-    rgb_possibles = {"main_page": (1198, 580)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles,skip_first_screenshot=True)
 

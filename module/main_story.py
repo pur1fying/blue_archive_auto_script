@@ -350,7 +350,7 @@ def push_episode(self, num):
 
 def to_main_story(self, skip_first_screenshot=False, _from="main"):
     rgb_possibles = {
-        'main_page': (1188, 575)
+        'main_page': picture.MAIN_PAGE_BUS_BUTTON[self.server]
     }
     final_num = self.static_config.main_story_final_episode_num
     img_possibles = {

@@ -301,3 +301,10 @@ GAME_ONE_TIME_POP_UPS = {
         'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     }
 }
+
+# Lobby button that opens the Campaign / Business area (main_page -> main_page_bus).
+MAIN_PAGE_BUS_BUTTON = {
+    'CN': (1195, 576),
+    'JP': (1200, 640),
+    'Global': (1200, 640),
+}

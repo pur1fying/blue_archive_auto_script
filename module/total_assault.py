@@ -213,7 +213,7 @@ def judge_and_collect_reward(self):
 
 
 def to_total_assault(self, skip_first_screenshot):
-    rgb_possibles = {"main_page": (1193, 572)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     totalAssaultIconLocation = {
         'CN': (922, 447),
         'Global': (922, 447),
