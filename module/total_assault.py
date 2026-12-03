@@ -33,6 +33,8 @@ PRACTICE_ONLY = os.environ.get("BAAS_TA_PRACTICE_ONLY") == "1"
 
 # 黄色可点按钮（入场 / 出击 / 领取）RGB 范围
 _YELLOW_BTN_RGB = (235, 255, 215, 255, 40, 115)
+# 未解锁灰色入场按钮（亮黄按钮叠加深灰锁定遮罩，CN/JP 实测约 R=99, G=100, B=64）
+_LOCKED_BTN_RGB = (75, 130, 75, 130, 40, 95)
 
 # 跨赛季三段式调度常量
 _NEXT_SEASON_OPEN_HOUR = {
@@ -526,6 +528,50 @@ def _scan_unlocked_on_screen(self) -> list:
     return rows
 
 
+def _is_next_row_locked_on_screen(self, rows: list, best_idx: int, best_pos) -> bool:
+    """检查当前屏幕 best_pos 正下方一档按钮是否完整落在列表可视边界内且呈灰锁暗态。"""
+    if best_pos is None or best_idx < 0 or not rows:
+        return False
+    if getattr(self, "latest_img_array", None) is None:
+        return False
+    difficulties = _get_difficulties(self)
+    if best_idx >= len(difficulties) - 1:
+        return False
+    # 仅当 best_idx 是当前屏幕最底部已解锁行时才检测下一行
+    if best_idx != max(idx for idx, _ in rows):
+        return False
+
+    row_pitch = 134 if _get_server(self) in ("CN", "JP") else 110
+    if len(rows) >= 2 and (rows[-1][0] - rows[-2][0] == 1):
+        dy = int(rows[-1][1][1] - rows[-2][1][1])
+        if 95 <= dy <= 150:
+            row_pitch = dy
+
+    cx, cy = int(best_pos[0]), int(best_pos[1])
+    next_cy = cy + row_pitch
+
+    # 严格边界校验：四个采样点必须全部落在列表可视区内部（绝不越过 y=595/585 底栏边界）
+    search_area = _difficulty_search_area(self)
+    y_min = search_area[1] + 5
+    y_max = search_area[3] - 12
+    x_min = search_area[0]
+    x_max = min(1275, search_area[2] + 35)
+    if next_cy - 22 < y_min or next_cy + 22 > y_max:
+        return False
+    if cx - 42 < x_min or cx + 42 > x_max:
+        return False
+
+    r0, r1, g0, g1, b0, b1 = _LOCKED_BTN_RGB
+    probes = (
+        (cx, next_cy - 22),
+        (cx, next_cy + 22),
+        (cx - 42, next_cy),
+        (cx + 42, next_cy),
+    )
+    hits = sum(1 for px, py in probes if color.rgb_in_range(self, px, py, r0, r1, g0, g1, b0, b1))
+    return hits >= 3
+
+
 def is_formation_usable(self) -> bool:
     """编队页判定当前编队是否可出战：非空队（至少 1 名突击学员）且无已出战『无法作战』学员。"""
     server = _get_server(self)
@@ -831,6 +877,9 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
     rows, hit_max, _ = _update_from_screen()
     if hit_max:
         return best_idx, best_pos
+    if best_idx >= 0 and _is_next_row_locked_on_screen(self, rows, best_idx, best_pos):
+        self.logger.info(f"Next tier below index {best_idx} is visibly locked on screen; stop probing")
+        return best_idx, best_pos
 
     # 若当前视野停在比 maxx_idx 更靠下的位置（或全未解锁），先向上滑回可见已解锁区域
     if (not rows) or (min(r[0] for r in rows) > maxx_idx):
@@ -840,10 +889,13 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
             rows, hit_max, _ = _update_from_screen()
             if hit_max:
                 return best_idx, best_pos
+            if best_idx >= 0 and _is_next_row_locked_on_screen(self, rows, best_idx, best_pos):
+                self.logger.info(f"Next tier below index {best_idx} is visibly locked on screen; stop probing")
+                return best_idx, best_pos
             if rows and min(r[0] for r in rows) <= maxx_idx:
                 break
 
-    # 向下滑寻找更高的已解锁难度，一旦无新进展（进入未解锁区）立即停止（最多 5 次可覆盖至 LUNATIC）
+    # 向下滑寻找更高的已解锁难度，一旦无新进展或下一档已可见灰锁立即停止（最多 5 次可覆盖至 LUNATIC）
     for _ in range(5):
         if best_idx >= maxx_idx:
             break
@@ -852,6 +904,9 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
         self.update_screenshot_array()
         rows, hit_max, progressed = _update_from_screen()
         if hit_max:
+            return best_idx, best_pos
+        if best_idx >= 0 and _is_next_row_locked_on_screen(self, rows, best_idx, best_pos):
+            self.logger.info(f"Next tier below index {best_idx} is visibly locked on screen; stop probing")
             return best_idx, best_pos
         if not progressed and best_idx == prev_best:
             # 滑过头离开 best_idx 所在屏时，把 best_pos 置空交由 find_difficulty 精准定位
