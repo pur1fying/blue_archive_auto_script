@@ -13,7 +13,7 @@ x_y_range = {
     "clear-unit-menu": (566, 120, 718, 155),
     "clear-unit-empty-student": (),
 
-    "formation-menu": (107, 9, 490, 36),
+    "formation-menu": (107, 9, 456, 38),
 
     "formation-overwrite-menu": (553, 79, 766, 124),
     "formation-overwrite-notice": (527, 79, 756, 124),
