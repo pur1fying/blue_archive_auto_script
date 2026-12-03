@@ -8,7 +8,6 @@ import json
 import math
 import os
 import re
-import time
 
 from core import color, image, picture, position
 from module.main_story import set_acc, set_auto
@@ -134,7 +133,6 @@ def _is_yellow_button(self, x: int, y: int) -> bool:
 def _retry_samples(self, attempts: int = 3):
     for attempt in range(attempts):
         if attempt > 0:
-            time.sleep(0.4)
             self.update_screenshot_array()
         yield attempt
 
@@ -659,12 +657,11 @@ def _run_single_battle(self) -> str:
 
     if entered == "fighting_feature":
         # Wait out the opening flash on the speed button so set_acc() does not misread 3x as 1x.
-        for _ in range(4):
+        for _ in range(6):
             self.update_screenshot_array()
             if not color.rgb_in_range(self, 1215, 625, 245, 255, 245, 255, 245, 255):
                 set_acc(self)
                 break
-            time.sleep(0.5)
         set_auto(self)
 
     res = picture.co_detect(
