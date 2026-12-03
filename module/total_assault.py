@@ -3,18 +3,22 @@
 
 分层结构：
   - Layer 2 状态识别与数据读取（只读）：_get_difficulties / get_season_state / get_tickets /
-    has_unfinished_fight / _scan_unlocked_on_screen / is_formation_usable / is_sweep_available /
+    detect_season_period / detect_rank_reward_window / has_unfinished_fight /
+    _scan_unlocked_on_screen / is_formation_usable / is_sweep_available /
     is_reward_claimable / _is_battle_speed_button_flashing
   - Layer 3 页面导航（全由 picture.co_detect 驱动）：to_total_assault_menu / to_room_info /
     to_formation_edit / to_total_assault_info / to_reward_tab
   - Layer 4 原子业务动作：find_difficulty / detect_highest_unlocked_difficulty / enter_battle /
     wait_battle_result / give_up_current_fight / fight_difficulty / finish_existing_fight /
     sweep_difficulty / collect_accumulated_point_reward / collect_rank_reward
-  - Layer 5 主流程编排：implement
+  - Layer 5 主流程编排与三段式跨赛季定时调度：implement
 
 环境变量 BAAS_TA_PRACTICE_ONLY=1 时，本战以“模拟战”方式执行（不消耗挑战券、不自动爬梯/扫荡），用于零消耗联调。
 """
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 import json
+import math
 import os
 import re
 import time
@@ -29,6 +33,24 @@ PRACTICE_ONLY = os.environ.get("BAAS_TA_PRACTICE_ONLY") == "1"
 
 # 黄色可点按钮（入场 / 出击 / 领取）RGB 范围
 _YELLOW_BTN_RGB = (235, 255, 215, 255, 40, 115)
+
+# 跨赛季三段式调度常量
+_NEXT_SEASON_OPEN_HOUR = {
+    "CN": 15,
+    "JP": 15,
+    "Global": 15,
+}
+_RANK_REWARD_SETTLE_BUFFER = timedelta(minutes=5)
+_LAST_DAY_FALLBACK_OFFSET = timedelta(hours=20, minutes=5)
+_CROSS_YEAR_THRESHOLD = timedelta(days=7)
+_SAME_DAY_RETRY_DELTA = timedelta(hours=1)
+_DEFAULT_TA_STATE = {
+    "open": "",
+    "start_time": -1,
+    "end_time": -1,
+    "rank_reward_claim_time": -1,
+    "next_open_time": -1,
+}
 
 
 # ========================================================================
@@ -83,8 +105,10 @@ def get_season_state(self) -> str:
     return "open"
 
 
-def get_tickets(self) -> int:
-    """读取当前挑战券数量；3 次单行 OCR 采样，允许补偿送票 cur > total（0 <= cur <= 30, 1 <= total <= 10），失败返回 -1。"""
+def get_tickets(self) -> tuple:
+    """读取当前挑战券二元组 (cur, max_tickets)；3 次 OCR 采样取众数，允许补偿送票 cur > total（0 <= cur <= 30, 1 <= total <= 10），失败返回 (-1, -1)。"""
+    if getattr(self, "ocr", None) is None:
+        return (-1, -1)
     ticket_regions = {
         "CN": (915, 105, 1010, 140),
         "Global": (895, 105, 1030, 145),
@@ -110,11 +134,301 @@ def get_tickets(self) -> int:
         if m:
             cur, total = int(m.group(1)), int(m.group(2))
             if 0 <= cur <= 30 and 1 <= total <= 10:
-                seen.append(cur)
+                seen.append((cur, total))
     if seen:
-        return max(set(seen), key=seen.count)
+        return Counter(seen).most_common(1)[0][0]
     self.logger.warning(f"Failed to recognize Total Assault tickets from OCR [{last_text}]")
-    return -1
+    return (-1, -1)
+
+
+def _ensure_aware_now(now=None) -> datetime:
+    if now is None:
+        return datetime.now().astimezone()
+    if now.tzinfo is None:
+        return now.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return now
+
+
+def _get_server_timezone(server: str, local_tz=None):
+    """返回区服界面显示时间对应的时区：CN -> UTC+8，JP -> UTC+9，Global -> 设备本地时区。"""
+    if server == "CN":
+        return timezone(timedelta(hours=8))
+    if server == "JP":
+        return timezone(timedelta(hours=9))
+    return local_tz if local_tz is not None else datetime.now().astimezone().tzinfo
+
+
+def _parse_month_day_time(text: str):
+    m = re.search(r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{2})", text or "")
+    if not m:
+        return None
+    month, day, hour, minute = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if not (1 <= month <= 12 and 1 <= day <= 31 and 0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return (month, day, hour, minute)
+
+
+def _parse_season_period(start_text: str, end_text: str, server: str, now=None):
+    """解析菜单右上角起止时间 (start_text, end_text)，处理跨年并转为本地带时区 (start_dt, end_dt)。"""
+    s_parts = _parse_month_day_time(start_text)
+    e_parts = _parse_month_day_time(end_text)
+    if s_parts is None or e_parts is None:
+        return None
+
+    now_aware = _ensure_aware_now(now)
+    local_tz = now_aware.tzinfo
+    server_tz = _get_server_timezone(server, local_tz)
+    now_srv = now_aware.astimezone(server_tz)
+    year = now_srv.year
+
+    sm, sd, sh, smin = s_parts
+    em, ed, eh, emin = e_parts
+
+    def _safe_dt(y, m, d, hh, mm):
+        try:
+            return datetime(y, m, d, hh, mm, 0, tzinfo=server_tz)
+        except ValueError:
+            return None
+
+    start_srv = _safe_dt(year, sm, sd, sh, smin)
+    end_srv = _safe_dt(year, em, ed, eh, emin)
+    if start_srv is None or end_srv is None:
+        return None
+
+    if end_srv < start_srv:
+        if now_srv >= start_srv:
+            end_srv = _safe_dt(year + 1, em, ed, eh, emin)
+        else:
+            start_srv = _safe_dt(year - 1, sm, sd, sh, smin)
+        if start_srv is None or end_srv is None:
+            return None
+
+    if end_srv <= start_srv:
+        return None
+
+    return (start_srv.astimezone(local_tz), end_srv.astimezone(local_tz))
+
+
+def detect_season_period(self):
+    """在 total_assault_menu 上 OCR 菜单右上角起止时间（最多 3 次采样），返回 (start_dt, end_dt) 或 None。"""
+    if getattr(self, "ocr", None) is None:
+        return None
+    server = _get_server(self)
+    start_region = (1120, 82, 1265, 114)
+    end_region = (1110, 110, 1265, 142)
+    last_start, last_end = "", ""
+    for attempt in range(3):
+        if attempt > 0:
+            time.sleep(0.4)
+            self.update_screenshot_array()
+        start_text = self.ocr.get_region_res(
+            self,
+            start_region,
+            "en-us",
+            "Total Assault Season Start",
+            "0123456789/:~- ",
+            filter_score=0.2,
+        )
+        end_text = self.ocr.get_region_res(
+            self,
+            end_region,
+            "en-us",
+            "Total Assault Season End",
+            "0123456789/:~- ",
+            filter_score=0.2,
+        )
+        last_start, last_end = start_text, end_text
+        period = _parse_season_period(start_text, end_text, server)
+        if period is not None:
+            self.logger.info(
+                f"Total Assault season period: {period[0].isoformat()} ~ {period[1].isoformat()} "
+                f"(raw={start_text!r} / {end_text!r})"
+            )
+            return period
+    self.logger.warning(
+        f"Failed to recognize Total Assault season period from OCR [{last_start}] / [{last_end}]"
+    )
+    return None
+
+
+def _parse_rank_reward_window(text: str, server: str, now=None):
+    """解析排名奖励子页左下角领取窗口文本，返回 (claim_start_dt, (next_month, next_day) | None)。
+    严格使用两位日期正则匹配右侧下赛季开启日，防止紧邻 CJK 汉字/韩文被误读成尾随数字；
+    若右侧未公布日期则精确返回 next_md = None。
+    """
+    raw = text or ""
+    m_start = re.search(r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{2})", raw)
+    if not m_start:
+        return (None, None)
+
+    cm, cd, ch, cmin = (
+        int(m_start.group(1)),
+        int(m_start.group(2)),
+        int(m_start.group(3)),
+        int(m_start.group(4)),
+    )
+    if not (1 <= cm <= 12 and 1 <= cd <= 31 and 0 <= ch <= 23 and 0 <= cmin <= 59):
+        return (None, None)
+
+    now_aware = _ensure_aware_now(now)
+    local_tz = now_aware.tzinfo
+    server_tz = _get_server_timezone(server, local_tz)
+    now_srv = now_aware.astimezone(server_tz)
+
+    candidates = []
+    for y in (now_srv.year - 1, now_srv.year, now_srv.year + 1):
+        try:
+            candidates.append(datetime(y, cm, cd, ch, cmin, 0, tzinfo=server_tz))
+        except ValueError:
+            continue
+    if not candidates:
+        return (None, None)
+
+    claim_srv = min(candidates, key=lambda dt: abs((dt - now_srv).total_seconds()))
+    claim_start_dt = claim_srv.astimezone(local_tz)
+
+    next_md = None
+    tail = raw[m_start.end():]
+    m_next = re.search(r"[~–—-]\s*(\d{2})\s*[/-]\s*(\d{2})", tail)
+    if m_next:
+        nm, nd = int(m_next.group(1)), int(m_next.group(2))
+        if 1 <= nm <= 12 and 1 <= nd <= 31:
+            try:
+                datetime(2024, nm, nd)
+                next_md = (nm, nd)
+            except ValueError:
+                next_md = None
+
+    return (claim_start_dt, next_md)
+
+
+def detect_rank_reward_window(self):
+    """在排名奖励子页 OCR 领取窗口 (405, 578, 860, 616)（最多 3 次采样），返回 (claim_start_dt, next_md)。"""
+    if getattr(self, "ocr", None) is None:
+        return (None, None)
+    server = _get_server(self)
+    region = (405, 578, 860, 616)
+    last_text = ""
+    for attempt in range(3):
+        if attempt > 0:
+            time.sleep(0.4)
+            self.update_screenshot_array()
+        text = self.ocr.get_region_res(
+            self,
+            region,
+            "en-us",
+            "Total Assault Rank Reward Window",
+            "0123456789/:~- ",
+            filter_score=0.2,
+        )
+        last_text = text
+        claim_start_dt, next_md = _parse_rank_reward_window(text, server)
+        if claim_start_dt is not None:
+            self.logger.info(
+                f"Total Assault rank reward window: claim_start={claim_start_dt.isoformat()}, "
+                f"next_md={next_md} (raw={text!r})"
+            )
+            return (claim_start_dt, next_md)
+    self.logger.warning(f"Failed to recognize Total Assault rank reward window from OCR [{last_text}]")
+    return (None, None)
+
+
+def _is_last_season_day(end_dt, server: str, now=None) -> bool:
+    """判定当前是否处于赛季最后一天：当且仅当区服时区下一次 04:00 日刷新 >= end_dt。"""
+    if end_dt is None:
+        return False
+    now_aware = _ensure_aware_now(now)
+    server_tz = _get_server_timezone(server, now_aware.tzinfo)
+    now_srv = now_aware.astimezone(server_tz)
+    end_srv = end_dt.astimezone(server_tz) if end_dt.tzinfo is not None else end_dt.replace(tzinfo=server_tz)
+    next_reset = now_srv.replace(hour=4, minute=0, second=0, microsecond=0)
+    if next_reset <= now_srv:
+        next_reset += timedelta(days=1)
+    return next_reset >= end_srv
+
+
+def _resolve_next_season_open_dt(next_md, server: str, now=None):
+    """将下赛季开启日 (month, day) 解析为本地带时区 datetime（区服 15:00 维护后）。
+    - next_md 为 None 时返回 None（回退默认每日巡检 next_time = 0）。
+    - 应用 7 天跨年阈值（now - dt > 7 days -> +1 年）与开服当日/延期维护 +1 小时短间隔重试。
+    """
+    if next_md is None:
+        return None
+    try:
+        month, day = int(next_md[0]), int(next_md[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return None
+
+    now_aware = _ensure_aware_now(now)
+    local_tz = now_aware.tzinfo
+    server_tz = _get_server_timezone(server, local_tz)
+    now_srv = now_aware.astimezone(server_tz)
+    open_hour = _NEXT_SEASON_OPEN_HOUR.get(server, 15)
+
+    def _make_dt(year):
+        try:
+            return datetime(year, month, day, open_hour, 0, 0, tzinfo=server_tz)
+        except ValueError:
+            return None
+
+    cand = _make_dt(now_srv.year)
+    if cand is None:
+        cand = _make_dt(now_srv.year + 1)
+        return cand.astimezone(local_tz) if cand is not None else None
+
+    if cand <= now_srv:
+        if (now_srv - cand) > _CROSS_YEAR_THRESHOLD:
+            next_year_cand = _make_dt(now_srv.year + 1)
+            return next_year_cand.astimezone(local_tz) if next_year_cand is not None else None
+        return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
+
+    prev_year_cand = _make_dt(now_srv.year - 1)
+    if prev_year_cand is not None and timedelta(0) <= (now_srv - prev_year_cand) <= _CROSS_YEAR_THRESHOLD:
+        return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
+
+    return cand.astimezone(local_tz)
+
+
+def _schedule_next_wakeup(self, target_dt, label: str, now=None) -> int:
+    """将目标唤醒时刻转为秒数写入 self.next_time；target_dt 为 None 时保持 0 走默认每日调度。"""
+    if target_dt is None:
+        self.next_time = 0
+        self.logger.info(f"Total Assault next wakeup [{label}]: default daily schedule (next_time=0)")
+        return 0
+    now_aware = _ensure_aware_now(now)
+    target_aware = target_dt if target_dt.tzinfo is not None else target_dt.replace(tzinfo=now_aware.tzinfo)
+    delta = max(60, math.ceil((target_aware - now_aware).total_seconds()))
+    self.next_time = delta
+    self.logger.info(
+        f"Total Assault next wakeup [{label}]: {target_aware.astimezone(now_aware.tzinfo).isoformat()} "
+        f"(next_time={delta}s)"
+    )
+    return delta
+
+
+def _update_total_assault_state(self, **updates):
+    """更新只读运行态字典 total_assault；存在 self.config_set 时同步持久化到 config.json。"""
+    cfg = getattr(self, "config", None)
+    raw = getattr(cfg, "total_assault", None) if cfg is not None else None
+    data = dict(_DEFAULT_TA_STATE)
+    if isinstance(raw, dict):
+        data.update(raw)
+    for k, v in updates.items():
+        if k in _DEFAULT_TA_STATE:
+            data[k] = v
+    if cfg is not None:
+        try:
+            cfg.total_assault = data
+        except Exception:
+            pass
+    cfg_set = getattr(self, "config_set", None)
+    if cfg_set is not None and hasattr(cfg_set, "set"):
+        try:
+            cfg_set.set("total_assault", data)
+        except Exception as e:
+            self.logger.warning(f"Failed to persist total_assault state: {e}")
 
 
 def has_unfinished_fight(self) -> bool:
@@ -763,15 +1077,10 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     return "ok"
 
 
-def _collect_single_reward(self, reward_kind: str, label: str) -> bool:
-    """打开总力战信息弹窗并检查/领取单个奖励子页（'accumulated_point' 或 'rank'），完成后返回菜单。"""
-    to_total_assault_menu(self, skip_first_screenshot=False)
-    to_total_assault_info(self, skip_first_screenshot=True)
-    to_reward_tab(self, reward_kind, skip_first_screenshot=True)
-
+def _claim_current_reward_tab(self, reward_kind: str, label: str) -> bool:
+    """在已打开对应奖励子页的前提下检查并领取奖励（不关闭弹窗）；返回是否实际领取。"""
     if not is_reward_claimable(self):
         self.logger.info(f"{label}: not claimable, skip")
-        to_total_assault_menu(self, skip_first_screenshot=True)
         return False
 
     self.logger.info(f"{label}: claimable, claiming")
@@ -789,9 +1098,28 @@ def _collect_single_reward(self, reward_kind: str, label: str) -> bool:
     else:
         to_reward_tab(self, reward_kind, skip_first_screenshot=False)
 
-    to_total_assault_menu(self, skip_first_screenshot=True)
     self.logger.info(f"{label}: collected")
     return True
+
+
+def _collect_single_reward(self, reward_kind: str, label: str) -> bool:
+    """打开总力战信息弹窗并检查/领取单个奖励子页（'accumulated_point' 或 'rank'），完成后返回菜单。"""
+    to_total_assault_menu(self, skip_first_screenshot=False)
+    to_total_assault_info(self, skip_first_screenshot=True)
+    to_reward_tab(self, reward_kind, skip_first_screenshot=True)
+    claimed = _claim_current_reward_tab(self, reward_kind, label)
+    to_total_assault_menu(self, skip_first_screenshot=True)
+    return claimed
+
+
+def _read_rank_reward_window_from_menu(self) -> tuple:
+    """从总力战菜单打开排名奖励子页，只读 OCR 领取窗口后关闭回菜单，返回 (claim_start_dt, next_md)。"""
+    to_total_assault_menu(self, skip_first_screenshot=False)
+    to_total_assault_info(self, skip_first_screenshot=True)
+    to_reward_tab(self, "rank", skip_first_screenshot=True)
+    claim_start_dt, next_md = detect_rank_reward_window(self)
+    to_total_assault_menu(self, skip_first_screenshot=True)
+    return (claim_start_dt, next_md)
 
 
 def collect_accumulated_point_reward(self) -> bool:
@@ -805,7 +1133,7 @@ def collect_rank_reward(self) -> bool:
 
 
 # ========================================================================
-# Layer 5: 主流程编排层
+# Layer 5: 主流程编排与三段式跨赛季定时调度层
 # ========================================================================
 _MODE_ALIASES = {
     "auto": "auto",
@@ -819,6 +1147,17 @@ _MODE_ALIASES = {
     "manual": "manual_only",
 }
 
+_UNFINISHED_ACTION_ALIASES = {
+    "pause": "pause",
+    "暂停任务": "pause",
+    "暂停": "pause",
+    "skip": "pause",
+    "cancel": "cancel",
+    "取消当前战斗并继续": "cancel",
+    "取消": "cancel",
+    "give_up": "cancel",
+}
+
 
 def _get_mode(self) -> str:
     """读取并归一化总力战模式：'manual_only'（默认纯手动）/ 'auto'（全自动）/ 'manual_high'（高难手动）。"""
@@ -828,6 +1167,21 @@ def _get_mode(self) -> str:
         self.logger.warning(f"Unknown Total Assault mode [{raw}], fallback to [manual_only]")
         return "manual_only"
     return mode
+
+
+def _get_unfinished_action(self) -> str:
+    """读取并归一化未完成残局处理策略：'pause'（默认暂停/跳过本次任务）或 'cancel'（放弃残局并继续）。"""
+    raw = str(getattr(self.config, "totalForceFightUnfinishedAction", "pause") or "pause").strip()
+    action = _UNFINISHED_ACTION_ALIASES.get(raw) or _UNFINISHED_ACTION_ALIASES.get(raw.lower())
+    if action is None:
+        self.logger.warning(f"Unknown totalForceFightUnfinishedAction [{raw}], fallback to [pause]")
+        return "pause"
+    return action
+
+
+def _get_bool_config(self, key: str, default: bool = True) -> bool:
+    val = getattr(self.config, key, default)
+    return default if val is None else bool(val)
 
 
 def _get_reserve_tickets(self) -> int:
@@ -864,7 +1218,7 @@ def _sweep_remaining(self, level_idx: int, reserve: int, initial_tickets: int = 
     tickets = initial_tickets
     for step in range(3):
         if step > 0 or tickets is None:
-            tickets = get_tickets(self)
+            tickets, _ = get_tickets(self)
         budget = _available_tickets(tickets, reserve)
         if budget <= 0:
             return did_sweep, tickets
@@ -872,10 +1226,113 @@ def _sweep_remaining(self, level_idx: int, reserve: int, initial_tickets: int = 
         if sweep_res != "ok":
             return did_sweep, tickets
         did_sweep = True
-    return did_sweep, get_tickets(self)
+    latest_tickets, _ = get_tickets(self)
+    return did_sweep, latest_tickets
+
+
+def _finish_active_season(
+    self,
+    period,
+    collect_accumulated_reward: bool,
+    collect_season_reward: bool,
+    now=None,
+):
+    """活跃赛季收尾：按开关领取累计排名积分奖励，并根据是否处于赛季最后一天设置 next_time。"""
+    if collect_accumulated_reward:
+        collect_accumulated_point_reward(self)
+    else:
+        self.logger.info("Total Assault accumulated point reward collection disabled; skipping")
+
+    server = _get_server(self)
+    now_aware = _ensure_aware_now(now)
+    end_dt = period[1] if period is not None else None
+    if end_dt is None or not _is_last_season_day(end_dt, server, now=now_aware):
+        _schedule_next_wakeup(self, None, "active_regular_day", now=now_aware)
+        return
+
+    self.logger.info(
+        f"Total Assault is on its last season day (end={end_dt.isoformat()}); "
+        "reading rank reward window for post-season handoff"
+    )
+    claim_start_dt, next_md = _read_rank_reward_window_from_menu(self)
+    state_updates = {}
+    if claim_start_dt is not None:
+        state_updates["rank_reward_claim_time"] = int(claim_start_dt.timestamp())
+
+    if collect_season_reward:
+        if claim_start_dt is not None:
+            target_dt = claim_start_dt + _RANK_REWARD_SETTLE_BUFFER
+            label = "active_last_day_to_rank_reward"
+        else:
+            target_dt = end_dt + _LAST_DAY_FALLBACK_OFFSET
+            label = "active_last_day_to_rank_reward_fallback"
+        if state_updates:
+            _update_total_assault_state(self, **state_updates)
+        _schedule_next_wakeup(self, target_dt, label, now=now_aware)
+        return
+
+    next_open_dt = _resolve_next_season_open_dt(next_md, server, now=now_aware)
+    state_updates["next_open_time"] = int(next_open_dt.timestamp()) if next_open_dt is not None else -1
+    _update_total_assault_state(self, **state_updates)
+    _schedule_next_wakeup(
+        self,
+        next_open_dt,
+        "active_last_day_to_next_season" if next_open_dt is not None else "active_last_day_next_unknown",
+        now=now_aware,
+    )
+
+
+def _handle_off_season(self, collect_season_reward: bool, now=None) -> bool:
+    """休赛期统一处理：单次打开排名奖励子页完成窗口 OCR、结算期等待保护、赛季奖励领取与下赛季唤醒计算。"""
+    server = _get_server(self)
+    now_aware = _ensure_aware_now(now)
+    _update_total_assault_state(self, open="off_season")
+
+    to_total_assault_info(self, skip_first_screenshot=True)
+    to_reward_tab(self, "rank", skip_first_screenshot=True)
+    claim_start_dt, next_md = detect_rank_reward_window(self)
+
+    state_updates = {"open": "off_season"}
+    if claim_start_dt is not None:
+        state_updates["rank_reward_claim_time"] = int(claim_start_dt.timestamp())
+
+    # 仍在结算期（03:59 ~ 23:59）：启用赛季排名奖励时绝不把灰态误判为已领，直接推迟至领取开始 + 5 分钟
+    if collect_season_reward and claim_start_dt is not None and now_aware < claim_start_dt:
+        self.logger.info(
+            f"Total Assault rank reward is still settling until {claim_start_dt.isoformat()}; "
+            "deferring claim without treating grey button as claimed"
+        )
+        to_total_assault_menu(self, skip_first_screenshot=True)
+        _update_total_assault_state(self, **state_updates)
+        _schedule_next_wakeup(
+            self,
+            claim_start_dt + _RANK_REWARD_SETTLE_BUFFER,
+            "off_season_settling",
+            now=now_aware,
+        )
+        return True
+
+    if collect_season_reward:
+        _claim_current_reward_tab(self, "rank", "Rank Reward")
+    else:
+        self.logger.info("Total Assault season rank reward collection disabled; skipping claim")
+
+    to_total_assault_menu(self, skip_first_screenshot=True)
+
+    next_open_dt = _resolve_next_season_open_dt(next_md, server, now=now_aware)
+    state_updates["next_open_time"] = int(next_open_dt.timestamp()) if next_open_dt is not None else -1
+    _update_total_assault_state(self, **state_updates)
+    _schedule_next_wakeup(
+        self,
+        next_open_dt,
+        "off_season_next_season" if next_open_dt is not None else "off_season_next_unknown",
+        now=now_aware,
+    )
+    return True
 
 
 def implement(self) -> bool:
+    self.next_time = 0
     difficulties = _get_difficulties(self)
     mode = _get_mode(self)
     auto_idx, auto_name = _resolve_difficulty_index(
@@ -888,14 +1345,18 @@ def implement(self) -> bool:
         min(5, max(0, len(difficulties) - 1)),
     )
     reserve_cfg = _get_reserve_tickets(self)
-    auto_fight = bool(getattr(self.config, "totalForceFightAutoFight", True))
-    enable_sweep = bool(getattr(self.config, "totalForceFightEnableSweep", True))
+    unfinished_action = _get_unfinished_action(self)
+    collect_accumulated_reward = _get_bool_config(self, "totalForceFightCollectAccumulatedReward", True)
+    collect_season_reward = _get_bool_config(self, "totalForceFightCollectSeasonReward", True)
+    auto_fight = _get_bool_config(self, "totalForceFightAutoFight", True)
+    enable_sweep = _get_bool_config(self, "totalForceFightEnableSweep", True)
     team_order = _get_team_order(self)
 
     self.logger.info(
         f"Total Assault start [{_get_server(self)}] mode={mode}, auto_diff={auto_name}, "
-        f"manual_diff={manual_name}, reserve={reserve_cfg}, team_order={team_order}, "
-        f"auto_fight={auto_fight}, sweep={enable_sweep}"
+        f"manual_diff={manual_name}, reserve={reserve_cfg}, unfinished={unfinished_action}, "
+        f"acc_reward={collect_accumulated_reward}, season_reward={collect_season_reward}, "
+        f"team_order={team_order}, auto_fight={auto_fight}, sweep={enable_sweep}"
         + (", PRACTICE_ONLY" if PRACTICE_ONLY else "")
     )
 
@@ -903,23 +1364,26 @@ def implement(self) -> bool:
     to_total_assault_menu(self, skip_first_screenshot=True)
 
     if get_season_state(self) == "off_season":
-        self.logger.info("Total Assault has ended (off-season); collect rank reward and exit")
-        collect_rank_reward(self)
-        return True
+        self.logger.info("Total Assault has ended (off-season); handling rank reward and next season schedule")
+        return _handle_off_season(self, collect_season_reward=collect_season_reward)
+
+    period = detect_season_period(self)
+    state_updates = {"open": "open"}
+    if period is not None:
+        state_updates["start_time"] = int(period[0].timestamp())
+        state_updates["end_time"] = int(period[1].timestamp())
+    _update_total_assault_state(self, **state_updates)
 
     if mode == "manual_only":
-        self.logger.info("Total Assault mode is manual_only; skip battles/sweeps and collect accumulated point reward")
-        collect_accumulated_point_reward(self)
+        self.logger.info("Total Assault mode is manual_only; skip battles/sweeps and finish active season")
+        _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
         return True
 
-    tickets = get_tickets(self)
-    self.logger.info(f"Total Assault tickets: {tickets}")
+    tickets, max_tickets = get_tickets(self)
     if tickets < 0:
         self.logger.warning("Aborting Total Assault without spending tickets due to OCR failure")
         return True
-    if tickets == 0:
-        collect_accumulated_point_reward(self)
-        return True
+    self.logger.info(f"Total Assault tickets: {tickets}/{max_tickets}")
 
     effective_mode = mode
     if effective_mode == "manual_high" and manual_idx <= auto_idx:
@@ -929,18 +1393,29 @@ def implement(self) -> bool:
         effective_mode = "auto"
 
     if has_unfinished_fight(self):
-        if effective_mode == "manual_high":
+        if unfinished_action == "pause":
             self.logger.warning(
-                "Unfinished Total Assault fight detected in manual_high mode; "
-                "skip battle to avoid disturbing manual progress"
+                f"Unfinished Total Assault fight detected in {mode} mode (unfinished_action=pause); "
+                "skipping this Total Assault run without entering or forfeiting the ongoing fight"
             )
-            collect_accumulated_point_reward(self)
+            _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
             return True
-        finish_existing_fight(self, team_order=team_order)
-        tickets = get_tickets(self)
-        if tickets <= 0:
-            collect_accumulated_point_reward(self)
+        self.logger.info(
+            f"Unfinished Total Assault fight detected in {mode} mode (unfinished_action=cancel); "
+            "giving up current fight and continuing"
+        )
+        give_up_current_fight(self)
+        tickets, max_tickets = get_tickets(self)
+        if tickets < 0:
+            self.logger.warning(
+                "Aborting Total Assault after cancelling unfinished fight due to ticket OCR failure"
+            )
             return True
+        self.logger.info(f"Total Assault tickets after cancel: {tickets}/{max_tickets}")
+
+    if tickets == 0:
+        _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
+        return True
 
     pri = -1
     pos = None
@@ -952,7 +1427,7 @@ def implement(self) -> bool:
         highest_idx, highest_pos = detect_highest_unlocked_difficulty(self, probe_idx)
         if highest_idx < 0:
             self.logger.warning("No unlocked Total Assault difficulty found")
-            collect_accumulated_point_reward(self)
+            _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
             return True
 
         manual_cleared = (manual_idx < len(difficulties) - 1) and (highest_idx > manual_idx)
@@ -967,7 +1442,7 @@ def implement(self) -> bool:
             if enable_sweep and not PRACTICE_ONLY and tickets > 0:
                 swept_manual, tickets = _sweep_remaining(self, manual_idx, 0, initial_tickets=tickets)
                 if swept_manual and tickets <= 0:
-                    collect_accumulated_point_reward(self)
+                    _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
                     self.logger.info("Total Assault task finished")
                     return True
             pri, pos = auto_idx, None
@@ -987,9 +1462,9 @@ def implement(self) -> bool:
             if _available_tickets(tickets, fight_reserve) <= 0:
                 self.logger.info(
                     f"Manual target [{manual_name}] not cleared yet; reserving tickets "
-                    f"(cur={tickets}, reserve={reserve_cfg})"
+                    f"(cur={tickets}/{max_tickets}, reserve={reserve_cfg})"
                 )
-                collect_accumulated_point_reward(self)
+                _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
                 self.logger.info("Total Assault task finished")
                 return True
             pri, pos = auto_idx, None
@@ -997,7 +1472,7 @@ def implement(self) -> bool:
         pri, pos = detect_highest_unlocked_difficulty(self, auto_idx)
         if pri < 0:
             self.logger.warning("No unlocked Total Assault difficulty found")
-            collect_accumulated_point_reward(self)
+            _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
             return True
 
     max_sweepable = -1
@@ -1007,7 +1482,7 @@ def implement(self) -> bool:
             max_sweepable = pri
             # 自动向上逐档解锁，直到达到用户设定的自动通关难度 auto_idx
             while not PRACTICE_ONLY and pri < auto_idx and self.flag_run:
-                tickets = get_tickets(self)
+                tickets, max_tickets = get_tickets(self)
                 if _available_tickets(tickets, fight_reserve) <= 0:
                     break
                 pri += 1
@@ -1022,7 +1497,7 @@ def implement(self) -> bool:
             # 起始难度未通过：放弃残局并逐档降级，直到打通某一档或触达留票下限
             give_up_current_fight(self)
             while pri > 0 and self.flag_run:
-                tickets = get_tickets(self)
+                tickets, max_tickets = get_tickets(self)
                 if _available_tickets(tickets, fight_reserve) <= 0:
                     break
                 pri -= 1
@@ -1045,6 +1520,6 @@ def implement(self) -> bool:
     if enable_sweep and not PRACTICE_ONLY and max_sweepable >= 0 and _available_tickets(tickets, sweep_reserve) > 0:
         _sweep_remaining(self, max_sweepable, sweep_reserve)
 
-    collect_accumulated_point_reward(self)
+    _finish_active_season(self, period, collect_accumulated_reward, collect_season_reward)
     self.logger.info("Total Assault task finished")
     return True

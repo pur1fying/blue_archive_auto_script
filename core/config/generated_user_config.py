@@ -33,9 +33,13 @@ class Config:
     totalForceFightDifficulty: str
     totalForceFightManualDifficulty: str
     totalForceFightReserveTickets: int
+    totalForceFightUnfinishedAction: str
+    totalForceFightCollectAccumulatedReward: bool
+    totalForceFightCollectSeasonReward: bool
     totalForceFightFormation: str
     totalForceFightAutoFight: bool
     totalForceFightEnableSweep: bool
+    total_assault: dict
     hardPriority: str
     unfinished_hard_tasks: list
     mainlinePriority: str
