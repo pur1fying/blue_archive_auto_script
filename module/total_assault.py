@@ -869,9 +869,13 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
             if idx == maxx_idx:
                 best_idx, best_pos = idx, center
                 return rows, True, True
-            if idx < maxx_idx and idx > best_idx:
-                best_idx, best_pos = idx, center
-                progressed = True
+            if idx < maxx_idx:
+                if idx > best_idx:
+                    best_idx, best_pos = idx, center
+                    progressed = True
+                elif idx == best_idx:
+                    # 滑动后同一最高已解锁行仍在屏内时，同步刷新其最新屏幕坐标
+                    best_pos = center
         return rows, False, progressed
 
     rows, hit_max, _ = _update_from_screen()
@@ -881,9 +885,9 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
         self.logger.info(f"Next tier below index {best_idx} is visibly locked on screen; stop probing")
         return best_idx, best_pos
 
-    # 若当前视野停在比 maxx_idx 更靠下的位置（或全未解锁），先向上滑回可见已解锁区域
+    # 若当前视野停在比 maxx_idx 更靠下的位置（或全未解锁），先向上滑回可见已解锁区域（最多 5 次覆盖从 LUNATIC 回到 NORMAL）
     if (not rows) or (min(r[0] for r in rows) > maxx_idx):
-        for _ in range(3):
+        for _ in range(5):
             self.swipe(950, 320, 950, 520, duration=0.8, post_sleep_time=0.8)
             self.update_screenshot_array()
             rows, hit_max, _ = _update_from_screen()
