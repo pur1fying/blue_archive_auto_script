@@ -671,6 +671,8 @@ class Baas_thread:
             'plot_skip-plot-button': (1208, 116),
             'plot_skip-plot-notice': (770, 519),
             'activity_fight-success-confirm': (640, 663),
+            'activity_task-info': (1128, 141),
+            'main_story_episode-info': (917, 161),
             "total_assault_reach-season-highest-record": (640, 528),
             "total_assault_total-assault-info": (1165, 107),
             "final_restriction_rls_formation-overwrite-success-notice": (640, 503),

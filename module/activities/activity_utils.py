@@ -16,12 +16,18 @@ def get_stage_data(self):
 
 
 def to_activity(self, region=None, skip_first_screenshot=False):
+    rgb_possibles = {
+        "reward_acquired": (640, 100),
+        "level_up": (640, 200),
+        "relationship_rank_up": (640, 360),
+    }
     img_possibles = {
         "main_page_get-character": (640, 360),
         "activity_enter1": (1196, 195),
         "activity_enter2": (100, 149),
         "activity_enter3": (218, 530),
         'activity_fight-success-confirm': (640, 663),
+        'activity_story-fight-success-confirm': (640, 663),
         "plot_menu": (1205, 34),
         "plot_skip-plot-button": (1213, 116),
         "purchase_ap_notice": (919, 168),
@@ -47,7 +53,9 @@ def to_activity(self, region=None, skip_first_screenshot=False):
         "activity_exchange-confirm": (673, 603),
     }
     img_ends = "activity_menu"
-    picture.co_detect(self, None, None, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
+    picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
+    if region is None:
+        return True
 
     img_possibles = {
         "story": {
@@ -168,11 +176,15 @@ def explore_activity_mission(self):
     self.to_main_page()
     to_activity(self, "mission", True)
     last_target_task = 1
+    attempted_tasks = set()
     while self.flag_run:
         plot = to_mission_task_info(self, last_target_task, total_mission)
         res = check_sweep_availability(self, plot)
-        while res == "sss" and last_target_task <= total_mission - 1:
-            self.logger.info("Current mission sss check next mission")
+        while (res == "sss" or (res == "pass" and last_target_task in attempted_tasks)) and last_target_task <= total_mission - 1:
+            if res == "pass":
+                self.logger.warning(f"Mission {last_target_task} cleared without SSS, moving to next mission")
+            else:
+                self.logger.info("Current mission sss check next mission")
             to_activity(self, "mission", True)
             last_target_task += 1
             plot = to_mission_task_info(self, last_target_task, total_mission)
@@ -180,12 +192,20 @@ def explore_activity_mission(self):
         if last_target_task == total_mission and res == "sss":
             self.logger.info("All MISSION SSS")
             return True
-        start_mission(self, self.stage_data["mission"][last_target_task - 1])  # self.stage_data["mission"][last_target_task-1] str of attribute
+        if last_target_task in attempted_tasks:
+            self.logger.warning(f"Mission {last_target_task} did not reach SSS after attempt ({res}), stopping explore_activity_mission")
+            return True
+        attempted_tasks.add(last_target_task)
+        res = start_mission(self, self.stage_data["mission"][last_target_task - 1])
+        if res == "inadequate_ap":
+            self.logger.warning("inadequate ap")
+            return True
         tar = "story"
         if self.stage_data["total_story"] == 0:
             tar = "challenge"
         to_activity(self, tar, True)
         to_activity(self, "mission", True)
+    return False
 
 
 def to_mission_task_info(self, target_index, total_mission):
@@ -236,9 +256,13 @@ def explore_activity_story(self):
         if last_target_task == total_story and res == "sss":
             self.logger.info("All STORY SSS")
             return True
-        start_story(self)
+        res = start_story(self)
+        if res == "inadequate_ap":
+            self.logger.warning("inadequate ap")
+            return True
         to_activity(self, "mission", True)
         to_activity(self, "story", True)
+    return False
 
 
 def to_challenge_task_info(self, number):
@@ -294,10 +318,12 @@ def explore_activity_challenge(self):
             self.click(1235, 41)
         to_activity(self, "mission", True)
         to_activity(self, "challenge", True)
+    return True
 
 
 def start_mission(self, attribute_str: str):
     rgb_possibles = {
+        "story_spoiler_warning": (772, 658),
     }
     img_possibles = {
         "activity_task-info": (940, 538),
@@ -306,7 +332,7 @@ def start_mission(self, attribute_str: str):
         "plot_skip-plot-button": (1213, 116),
         "plot_skip-plot-notice": (766, 520),
         "main_story_episode-info": (629, 518),
-        "story-fight-success-confirm": (1117, 639, 1219, 687)
+        "activity_story-fight-success-confirm": (640, 663),
     }
     rgb_ends = [
         "formation_edit1",
@@ -316,13 +342,17 @@ def start_mission(self, attribute_str: str):
         "reward_acquired"
     ]
     img_ends = [
+        "purchase_ap_notice",
+        "purchase_ap_notice-localized",
         "activity_unit-formation",
         "activity_formation",
         "activity_self-formation",
     ]
     res = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
+    if res in ("purchase_ap_notice", "purchase_ap_notice-localized"):
+        return "inadequate_ap"
     if res == "reward_acquired":
-        return
+        return res
 
     # we are not refactoring employ_units function for now, so we fake a task_data here
     fake_task_data = {
@@ -339,13 +369,15 @@ def start_mission(self, attribute_str: str):
     employ_units(self, self.config.choose_team_method, fake_task_data, convert_team_config(self))
     start_fight(self, 1)
     main_story.auto_fight(self)
-    return
+    return "fight_complete"
+
 
 def start_story(self):
     rgb_possibles = {
         "formation_edit2": (151, 387),
         "formation_edit3": (151, 387),
         "formation_edit4": (151, 387),
+        "story_spoiler_warning": (772, 658),
     }
     img_possibles = {
         "main_page_get-character": (640, 360),
@@ -355,26 +387,36 @@ def start_story(self):
         "plot_skip-plot-button": (1213, 116),
         "plot_skip-plot-notice": (766, 520),
         "main_story_episode-info": (629, 518),
-        "story-fight-success-confirm": (1117, 639, 1219, 687)
+        "activity_story-fight-success-confirm": (640, 663),
     }
     rgb_ends = [
         "formation_edit1",
         "reward_acquired"
     ]
     img_ends = [
+        "purchase_ap_notice",
+        "purchase_ap_notice-localized",
         "activity_unit-formation",
         "activity_formation",
         "activity_self-formation",
+        "plot_formation",
+        "plot_self-formation",
     ]
     res = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
-    if res in ["formation_edit1", "activity_unit-formation", "activity_formation", "activity_self-formation"]:
+    if res in ("purchase_ap_notice", "purchase_ap_notice-localized"):
+        return "inadequate_ap"
+    if res in [
+        "formation_edit1",
+        "activity_unit-formation",
+        "activity_formation",
+        "activity_self-formation",
+        "plot_formation",
+        "plot_self-formation",
+    ]:
         start_fight(self, 1)
         main_story.auto_fight(self)
-    elif res == "reward_acquired":
-        pass
-    if res == "reward_acquired":
-        return
-    return
+        return "fight_complete"
+    return res
 
 
 def start_fight(self, i):
@@ -388,6 +430,8 @@ def start_fight(self, i):
         "activity_unit-formation": (1156, 659),
         "activity_self-formation": (1156, 659),
         "activity_formation": (1156, 659),
+        "plot_formation": (1157, 651),
+        "plot_self-formation": (1157, 651),
     }
     ret = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
     if ret != "fighting_feature":
