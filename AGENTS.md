@@ -45,6 +45,7 @@
 - **核心层与资源**：`core/Baas_thread.py`（`Baas_thread`、`func_dict`、`solve()`、`to_main_page()`、`daily_config_refresh()`；常用字段 `server`/`identifier`/`ocr_language`/`ratio`/`flag_run`/`next_time`/`latest_img_array`）；`core/picture.py`（`co_detect()`）；`core/image.py` / `color.py` / `position.py`；`core/ocr/`、`core/config/`、`core/device/`、`core/scheduler.py`；`src/images/<identifier>/`、`src/rgb_feature/<identifier>.json`、`src/explore_task_data/`；无头服务入口 `main.service.py` → `service.app:app`。
 - **任务契约（`module/`）**：固定签名 `implement(self: Baas_thread) -> bool` 并注册到 `func_dict`；正常完成或安全跳过返回 `True`（推进 `next_tick`），返回 `False` 将**中止整个调度器**；自定义下次延时设 `self.next_time`（秒，默认 `0`）；循环持续检查 `self.flag_run`；运行期读 `self.config`，持久化调用 `self.config_set.set(key, val)`；优先复用 `to_main_page()`、`co_detect()`、`swipe_search_target_str()`、`set_acc`/`set_auto`。
 - **严禁主动添加 `time.sleep()`**：`update_screenshot_array()` / `get_screenshot_array()` 已由 `Screenshot.ensure_interval()` 强制节流（下限 `0.3s`），禁止在截图刷新前或 OCR/图像重试循环中再额外 `sleep`；页面等待依托 `co_detect()` / `wait_loading()`，输入缓冲依托 `click(..., duration=...)` / `swipe(..., post_sleep_time=...)`。
+- **最小化显式 `click` / `screenshot` 调用，全流程特征驱动**：单次裸 `click()` 与手动 `update_screenshot_array()` 易受转场掉帧影响或造成冗余节流等待——页面跳转、多级弹窗（按「最深弹窗 → 外层页面」顺序声明）与弹窗关闭一律交由 `co_detect()` 闭环确认；`co_detect` 命中返回后 `latest_img_array` 已是最新帧，下游 `skip_first_screenshot=True` 辅助函数（如 `set_acc_and_auto()`）前禁止再手动刷新截图；列表优先利用游戏原生筛选/排序操作固定首格；滑动触底检测（`image.swipe_and_check_changed`）与 `float32` 像素差（`color.calcTotalRGBMeanABSDiff`）等通用原语一律下沉 `core/`。
 
 ---
 
