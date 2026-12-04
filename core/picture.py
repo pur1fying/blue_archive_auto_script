@@ -208,7 +208,7 @@ def deal_with_pop_ups(self, pop_ups_rgb_reactions: dict = None, pop_ups_img_reac
             'main_page_net-work-unstable': (767, 501),
         },
         'JP': {
-
+            'main_page_net-work-unstable': (767, 501),
         },
         'Global': {
             'main_page_login-store': (883, 162),
@@ -287,6 +287,7 @@ GAME_ONE_TIME_POP_UPS = {
     'JP': {
         'main_page_news': (1142, 104),
         'main_page_account-transfer-notice': (1006, 138),
+        'main_page_fieldwork-notice': (1117, 190),
         'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },
     'Global': {

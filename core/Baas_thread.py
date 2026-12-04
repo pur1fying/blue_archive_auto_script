@@ -342,7 +342,8 @@ class Baas_thread:
             self.identifier = self.server
             if self.server == "Global":
                 self.identifier += "_" + self.ocr_language
-                # dynamic init Global server ocr language
+            if self.ocr is not None and self.ocr_language is not None:
+                # Dynamically ensure the server OCR language model is initialized (e.g. JP ja-jp in service mode).
                 self.ocr.init_baas_model(self)
                 self.ocr.test_models([self.ocr_language], self.logger)
             self.logger.info("--------Device Init Finished----------")
@@ -354,7 +355,7 @@ class Baas_thread:
 
     def get_ocr_language(self):
         self.logger.info("Get OCR Language.")
-        self.ocr_language = "None"
+        self.ocr_language = None
         if self.is_android_device:
             self._get_android_device_ocr_language()
         else: # pc platform
@@ -362,7 +363,7 @@ class Baas_thread:
                 self.ocr_language = "ja-jp"
             elif self.server == "Global":
                 self._get_host_ocr_language()
-        self.logger.info("Ocr Language : " + self.ocr_language)
+        self.logger.info("Ocr Language : " + str(self.ocr_language))
 
     def _get_host_ocr_language(self):
         path = os.path.join(os.getenv('LOCALAPPDATA'), '..', 'LocalLow', 'Nexon Games', 'Blue Archive', 'DeviceOption')
@@ -639,6 +640,7 @@ class Baas_thread:
             "normal_task_sweep-complete": (643, 585),
             "normal_task_start-sweep-notice": (887, 164),
             "normal_task_unlock-notice": (887, 164),
+            "normal_task_help": (1017, 131),
             'normal_task_skip-sweep-complete': (643, 506),
             "normal_task_charge-challenge-counts": (887, 164),
             "purchase_ap_notice": (919, 165),
@@ -698,6 +700,7 @@ class Baas_thread:
                 'main_page_attendance-reward': (642, 489),
                 'main_page_download-additional-resources': (769, 535),
                 'main_page_account-transfer-notice': (1006, 138),
+                'main_page_fieldwork-notice': (1117, 190),
             },
             'Global': {
                 'main_page_news': (1239, 50),

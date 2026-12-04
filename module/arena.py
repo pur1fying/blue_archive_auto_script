@@ -26,6 +26,7 @@ def implement(self):
         img_possibles = {
             "arena_menu": (x, y),
             "arena_opponent-info": (637, 590),
+            "normal_task_help": (1017, 131),
         }
         img_ends = ['arena_edit-force', 'arena_purchase-tactical-challenge-ticket']
         res = picture.co_detect(self, None, None, img_ends, img_possibles, True)
@@ -121,6 +122,7 @@ def to_tactical_challenge(self, skip_first_screenshot=False):
         'main_page_full-notice': (887, 165),
         'main_page_insufficient-inventory-space': (910, 138),
         'normal_task_unlock-notice': (887, 164),
+        'normal_task_help': (1017, 131),
         'arena_purchase-tactical-challenge-ticket': (883, 162)
     }
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
