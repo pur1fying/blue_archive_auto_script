@@ -16,6 +16,7 @@ TASK_LABELS = {
     "friend": "Friend requests", "joint_firing_drill": "Joint Firing Drill",
     "pass": "Pass rewards", "collect_daily_free_power": "Free AP rewards",
     "final_restriction_rls": "Final Restriction Release",
+    "event_recap_story": "Event recap stories",
 }
 
 
@@ -57,6 +58,11 @@ def no_work_reason(task, messages):
             return "The current event is unsupported or unavailable"
         if any(m.startswith("Function [") and "not found in module" in m for m in messages):
             return "The current event has no entry point for the selected task"
+    if task == "event_recap_story":
+        if any("Event recap story is not supported on server:" in m for m in messages):
+            return "Event recap story is not supported on this server"
+        if any("Stopping event recap story due to inadequate AP." in m for m in messages):
+            return "Insufficient AP; event recap story paused"
     # Unknown outcomes deliberately remain pending human review. Do not infer
     # success or inactivity from a generic warning or an ERROR-level log.
     return None

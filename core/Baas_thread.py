@@ -66,7 +66,8 @@ func_dict = {
     'joint_firing_drill': module.joint_firing_drill.implement,
     'pass': module.collect_pass_reward.implement,
     'collect_daily_free_power': module.collect_daily_free_power.implement,
-    'final_restriction_rls': module.final_restriction_rls.implement
+    'final_restriction_rls': module.final_restriction_rls.implement,
+    'event_recap_story': module.event_recap_story.implement,
 }
 
 
@@ -687,6 +688,8 @@ class Baas_thread:
             "final_restriction_rls_clear-unit-menu": (1104, 135),
             "final_restriction_rls_best-record": (640, 537),
             "cafe_cafe-reward-status": (985, 147),
+            'event_recap_display-setting': (1211, 88),
+            'event_recap_menu': (57, 38),
         }
         update = {
             'CN': {

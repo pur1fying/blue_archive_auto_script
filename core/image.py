@@ -2,7 +2,7 @@ from statistics import median
 
 import cv2
 import numpy as np
-from core import position
+from core import color, position
 from core.utils import merge_nearby_coordinates
 
 
@@ -334,3 +334,56 @@ def check_geometry_pixels(img, geometry, color_range, threshold=50):
             return False
 
     return True
+
+
+def swipe_and_check_changed(
+    self,
+    fx: int,
+    fy: int,
+    tx: int,
+    ty: int,
+    area: tuple[int, int, int, int] = (0, 0, 1280, 720),
+    duration: float = 0.4,
+    post_sleep_time: float = 0.8,
+    diff_threshold: float = 2.0,
+) -> bool:
+    """Swipe a scrollable region and return True if the region moved, or False if it hit the boundary."""
+    before = screenshot_cut(self, area).copy()
+    self.swipe(fx, fy, tx, ty, duration=duration, post_sleep_time=post_sleep_time)
+    self.update_screenshot_array()
+    after = screenshot_cut(self, area)
+    return color.calcTotalRGBMeanABSDiff(before, after) >= diff_threshold
+
+
+def wait_region_settle(
+    self,
+    area: tuple[int, int, int, int] = (0, 0, 1280, 720),
+    predicate=None,
+    max_checks: int = 10,
+    stable_checks: int = 2,
+    diff_threshold: float = 1.0,
+) -> bool:
+    """Wait via throttled screenshot updates until predicate() becomes truthy or a region settles.
+
+    Returns True as soon as predicate() succeeds, or False once the region stays unchanged
+    for `stable_checks` consecutive frames (or `max_checks` updates are exhausted).
+    """
+    if predicate is not None and predicate():
+        return True
+    prev = screenshot_cut(self, area).copy()
+    stable = 0
+    for _ in range(max_checks):
+        if not self.flag_run:
+            return False
+        self.update_screenshot_array()
+        if predicate is not None and predicate():
+            return True
+        curr = screenshot_cut(self, area)
+        if color.calcTotalRGBMeanABSDiff(prev, curr) < diff_threshold:
+            stable += 1
+            if stable >= stable_checks:
+                return False
+        else:
+            stable = 0
+        prev = curr.copy()
+    return False

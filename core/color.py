@@ -201,8 +201,11 @@ def calcTotalRGBDiff(rgb1, rgb2):
     return abs(rgb1[0] - rgb2[0]) + abs(rgb1[1] - rgb2[1]) + abs(rgb1[2] - rgb2[2])
 
 
-def calcTotalRGBMeanABSDiff(img1, img2):
-    return np.abs(img1 - img2).mean()
+def calcTotalRGBMeanABSDiff(img1, img2) -> float:
+    """Compute mean per-channel absolute pixel difference safely without uint8 underflow."""
+    if img1 is None or img2 is None or img1.shape != img2.shape or img1.size == 0:
+        return 999.0
+    return float(np.abs(img1.astype(np.float32) - img2.astype(np.float32)).mean())
 
 
 def create_rgb_feature(self, name, pos_list, rgb_list):
