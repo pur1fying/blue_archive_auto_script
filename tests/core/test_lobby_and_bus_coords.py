@@ -103,6 +103,23 @@ class LobbyAndBusinessCoordsTests(unittest.TestCase):
                 self.assertEqual(self._capture(rewarded_task.to_choose_bounty, server)["img_possibles"]["main_page_bus"], expected_bounty[server])
                 self.assertEqual(self._capture(joint_firing_drill.to_joint_firing_menu, server)["img_possibles"]["main_page_bus"], expected_drill[server])
 
+    def test_cn_credit_points_ocr_regions(self):
+        from core.Baas_thread import Baas_thread
+
+        captured = []
+        saved = {}
+        baas = SimpleNamespace(
+            server="CN",
+            ocr=SimpleNamespace(
+                get_region_res=lambda self_arg, region, *args: captured.append(region) or "592,972,328"
+            ),
+            config_set=SimpleNamespace(set=lambda key, val: saved.update({key: val})),
+        )
+        self.assertEqual(Baas_thread.get_creditpoints(baas, is_main_page=True), 592972328)
+        self.assertEqual(Baas_thread.get_creditpoints(baas, is_main_page=False), 592972328)
+        self.assertEqual(captured, [(671, 20, 819, 52), (745, 10, 912, 40)])
+        self.assertEqual(saved["creditpoints"]["count"], 592972328)
+
 
 if __name__ == "__main__":
     unittest.main()

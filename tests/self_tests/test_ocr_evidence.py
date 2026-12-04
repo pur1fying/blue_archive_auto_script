@@ -55,7 +55,7 @@ class OcrEvidenceTests(unittest.TestCase):
 
     def test_three_regions_share_original_720p_frame(self):
         original = self.baas.latest_img_array.copy()
-        for name, region in [('AP', (485, 23, 586, 54)), ('Credit Points', (699, 20, 832, 52)), ('Pyroxene', (871, 25, 967, 52))]:
+        for name, region in [('AP', (485, 23, 586, 54)), ('Credit Points', (671, 20, 819, 52)), ('Pyroxene', (871, 25, 967, 52))]:
             result = self.ocr.get_region_res(self.baas, region, log_info=name)
             self.assertEqual(result, '123')
         evidence = self.finish()
