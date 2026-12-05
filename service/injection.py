@@ -17,6 +17,12 @@ _STARTUP_APPLIED = False
 _INJECTION_LOCK = threading.RLock()
 
 
+class RuntimeInitializationError(RuntimeError):
+    def __init__(self, stage: str, message: str) -> None:
+        super().__init__(message)
+        self.stage = stage
+
+
 def _supports_parameter(callable_obj: Any, name: str) -> bool:
     try:
         return name in signature(callable_obj).parameters
@@ -157,13 +163,16 @@ def _patch_main() -> None:
         self.threads = {}
 
     def init_all_data(self, need_ocr_update_check=True):
-        if not self.init_ocr(need_ocr_update_check=need_ocr_update_check):
-            if os.getenv("BAAS_ALLOW_MISSING_OCR", "").strip().lower() in {"1", "true", "yes", "on"}:
-                self.logger.warning("Ocr Init Incomplete. Continuing because missing OCR is allowed.")
-            else:
-                self.logger.error("Ocr Init Incomplete Please restart .")
-                return False
-        self.init_static_config()
+        try:
+            self.init_ocr(need_ocr_update_check=need_ocr_update_check)
+        except Exception as exc:
+            self.logger.error("OCR initialization failed")
+            self.logger.error(traceback.format_exc())
+            if not _env_enabled("BAAS_ALLOW_MISSING_OCR"):
+                raise RuntimeInitializationError("ocr", str(exc) or type(exc).__name__) from exc
+            self.logger.warning("Ocr Init Incomplete. Continuing because missing OCR is allowed.")
+        if self.init_static_config() is False:
+            raise RuntimeInitializationError("config", "Static config initialization failed")
         self.logger.info("-- All Data Initialization Complete Script ready--")
         return True
 
@@ -179,13 +188,8 @@ def _patch_main() -> None:
                 self.logger.error("OCR Update Failed.")
                 self.logger.error(traceback.format_exc())
                 self.logger.info("Try to Start OCR Server Without Update.")
-        try:
-            self.ocr = ocr.Baas_ocr(logger=self.logger, ocr_needed=self.ocr_needed)
-            return True
-        except Exception:
-            self.logger.error("OCR initialization failed")
-            self.logger.error(traceback.format_exc())
-            return False
+        self.ocr = ocr.Baas_ocr(logger=self.logger, ocr_needed=self.ocr_needed)
+        return True
 
     def init_static_config(self):
         from core.config.config_set import ConfigSet
