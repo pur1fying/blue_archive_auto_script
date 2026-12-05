@@ -308,6 +308,32 @@ class EventRecapStoryTests(unittest.TestCase):
         )
         self.assertEqual(baas.update_screenshot_array.call_count, 2)
 
+    def test_initial_padlock_unlock_waits_with_wait_region_settle(self):
+        baas = self._make_baas("CN")
+        button_calls = [0]
+
+        def fake_find_buttons(_self):
+            button_calls[0] += 1
+            # First frame is covered by Stage 01 padlock-unlock glow; button appears during settle wait.
+            return [] if button_calls[0] == 1 else [(1094, 170)]
+
+        def fake_wait_settle(_self, _area, predicate=None, **_kwargs):
+            return bool(predicate and predicate())
+
+        with (
+            patch.object(event_recap_story, "enter_archived_event_card", return_value="activity_menu"),
+            patch.object(event_recap_story, "ensure_archived_story_tab"),
+            patch.object(event_recap_story, "_find_visible_story_buttons", side_effect=fake_find_buttons),
+            patch.object(image, "wait_region_settle", side_effect=fake_wait_settle) as mock_settle,
+            patch.object(event_recap_story, "_is_stage_row_three_star", return_value=True),
+            patch.object(image, "compare_image", return_value=True),
+            patch.object(image, "swipe_and_check_changed", return_value=False),
+        ):
+            status = event_recap_story.clear_single_archived_event(baas, 685, 223)
+
+        self.assertEqual(status, "already_cleared")
+        mock_settle.assert_called_once()
+
     def test_cooperative_stop_returns_false(self):
         baas = self._make_baas("CN")
 

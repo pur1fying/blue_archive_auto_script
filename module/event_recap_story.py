@@ -298,9 +298,18 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
 
         buttons = _find_visible_story_buttons(self)
         if not buttons and not attempted_stages and scroll_index == 0:
-            # Refresh via co_detect once in case stage rows finished rendering right after header.
-            if to_archived_event_lobby(self, skip_first_screenshot=False, enter_timeout=10) != "activity_menu":
-                return "unsupported"
+            # A newly entered archived event plays a ~1.5s white padlock-unlock glow over Stage 01's
+            # Enter button right after Play Guide closes; wait until the button becomes readable.
+            image.wait_region_settle(
+                self,
+                STAGE_LIST_COMPARE_AREA,
+                predicate=lambda: bool(_find_visible_story_buttons(self)),
+                max_checks=15,
+                stable_checks=4,
+                diff_threshold=0.5,
+            )
+            if not self.flag_run:
+                return "stopped"
             buttons = _find_visible_story_buttons(self)
             if not buttons:
                 self.logger.warning("No standard story stage buttons found in archived event.")
@@ -539,6 +548,9 @@ def _start_and_finish_story_battle(self, initial_screen: str) -> str:
     ]
     pop_ups = {"activity_choose-buff": (644, 570)}
 
+    # Keep a shorter timeout on plot_self-formation so an empty team falls back to auto-formation promptly,
+    # while giving standard formation screens enough time for cold battle-asset loads.
+    start_timeout = 15 if initial_screen == "plot_self-formation" else 40
     try:
         ret = picture.co_detect(
             self,
@@ -548,7 +560,7 @@ def _start_and_finish_story_battle(self, initial_screen: str) -> str:
             img_possibles,
             skip_first_screenshot=True,
             pop_ups_img_reactions=pop_ups,
-            time_out=15,
+            time_out=start_timeout,
         )
     except FunctionCallTimeout:
         if initial_screen == "plot_self-formation":
