@@ -24,6 +24,7 @@
 | `backend-repo-conventions.mdx` | 禁止提交根 `.gitignore`，本地忽略写 `.git/info/exclude` |
 | `cli-service.mdx` / `backend-service.mdx` | `main.service.py`、`service.app:app`、CLI 参数与 HTTP/WS/Pipe/SHM 4 逻辑通道 |
 | `auto-fight-dev.mdx` | 截图方式、模板匹配、OCR 服务与自动战斗开发 |
+| `cpp-architecture.mdx` | `BAAS_Cpp` 四层架构、Execution Context 模式、无状态算子、RAII/并发与 Workflow Core 规范 |
 | `plugin-api.mdx` / `plugin-v1-spec.mdx` | Plugin API v1 清单（`plugin.json`）、存储（`plugins.json`）、5 内置插件与配额 |
 | `updater-internals.mdx` / `commit-history-manifest.mdx` | 更新器、`stable`/`dev` 频道隔离、Android 14 文件 `service/` overlay 与历史清单 |
 | `development.mdx` | `baas-tauri` 文档站维护、构建与中英文同步 |
@@ -85,7 +86,7 @@ python -m py_compile <changed_files.py>
 
 ## 8. Git、Issue 与 PR 规范
 
-- **分支**：`blue_archive_auto_script`、`BAAS_Cpp`、`baas-auto-fight-webui` 的 PR **默认合入 `master`**；**`Kiramei/baas-tauri` 以该仓自身规则及后续 `AGENTS.md` 为准**。
+- **分支**：`blue_archive_auto_script` 的 PR **默认合入 `master`**；`BAAS_Cpp`、`baas-auto-fight-webui`、`GO_BAAS` 的 PR **默认合入 `main`**；**`Kiramei/baas-tauri` 以该仓自身规则及后续 `AGENTS.md` 为准**。
 - **Commit**：Conventional Commits（`feat`/`fix`/`refactor`/`docs`/`chore`）。
 - **PR 关联 Issue**：相关 Issue 须显式关联——**默认 `Ref #编号`**（跨仓全称 `Ref owner/repo#编号`），仅确认完整解决且合并即关闭时用 `Fixes`/`Closes #编号`；涉及前端/更新器/文档同步时注明跨仓 Issue/PR 链接。
 - **Issue 分流**：Python 逻辑/模板/服务 Bug → `pur1fying/blue_archive_auto_script`；Tauri UI/更新器/CLI/文档 → `Kiramei/baas-tauri`；自动战斗核心/OCR 服务端 → `pur1fying/BAAS_Cpp`。
@@ -94,89 +95,24 @@ python -m py_compile <changed_files.py>
 
 ## 9. 自动战斗（Auto Fight / 轴文件）跨仓库规则
 
-These rules apply to all automatic-fight workflow ("axis file" / 轴文件) work in this repository and in the related local repositories below:
+适用范围：`../BAAS_Cpp`、`.`（`blue_archive_auto_script`）、`../GO_BAAS`、`../baas-auto-fight-webui`。计划或修改任何 C++ 源码、头文件或 CMake 构建前，**必须先阅读 `../BAAS_Cpp/AGENTS.md` 与 `../baas-tauri/docs/content/docs/zh/reference/cpp-architecture.mdx`**（涵盖 C++20 命名/保护宏、Execution Context 模式、四层 CMake DAG、纯净 Workflow Core 依赖边界、2026-09-05 单模型重构决策及「先完成全部代码再首次构建测试」纪律，其最新决策优先于 `2026-08-30` 历史设计稿）。
 
-- `../BAAS_Cpp`
-- `.` (`blue_archive_auto_script`)
-- `../GO_BAAS`
-- `../baas-auto-fight-webui`
+### 仓库职责与语义权威
 
-### BAAS_Cpp Coding and Refactor Rules
+1. **`../BAAS_Cpp`**：自动战斗工作流解析器、校验器、WASM/`--mcp` 契约与运行时行为的**唯一权威**。
+2. **本仓 `docs/` 与 `../baas-tauri/docs`（`https://baas.wiki`）**：用户向轴格式文档（API 与部署文档归 `../GO_BAAS`，彼此交叉链接而非维护冲突副本），必须严格遵循 C++ 实现；文档修订改变行为描述时须注明对应 C++ 解析/运行时源码位置。
+3. **`../GO_BAAS`**：服务端产品 API（须先在版本化 OpenAPI 文档中定义）、账号权限、工作流生命周期、导出任务与实例编排的权威；不拥有轴编写 MCP、Schema 或校验器（当前早期 MySQL 表、邮件代码与 `/readiness` 草稿非既定架构约束）。服务端在导入、草稿保存、发版与导出全链路必须**无损保留原始轴 JSON**，严禁静默丢弃 `BAAS_Cpp` 可识别字段。
+4. **`../baas-auto-fight-webui`**：前端工作台与可视化，消费 `GO_BAAS` 生成/版本化 API 类型及精确锁定的 `BAAS_Cpp` WASM/`--mcp` 契约，严禁在本地自造服务端字段、权限生命周期或独立工作流校验规则。
 
-Before planning or changing BAAS_Cpp C++ code, headers or build files, read `../BAAS_Cpp/AGENTS.md`, especially `C++ Coding Rules`, `Workflow Core Dependency Boundary` and `Current Workflow Core Refactor`. That file is the canonical source for the user-confirmed naming, header-guard, layout, pure-Core dependency and code-before-tests requirements. Do not maintain a second copy of those rules here. Its current Core decisions take precedence over conflicting historical Core/MCP/WASM requirements below or in the 2026-08-30 plans.
+当文档、后端或前端与当前 C++ 解析器/运行时冲突时，以可执行 C++ 代码为准（修文档/后端/前端，不为迁就过期假设改 C++）。修改字段、解析、校验、Schema 或示例前须同时核对 C++ 解析点与运行时消费点，严禁仅凭示例推断更严限制；避免跨仓手抄语义常量（不可避免时补兼容性夹具/测试）。产品层级、REST/OpenAPI、异步进度与导入导出参考 CVAT Community，可变草稿与不可变发布版本历史/对比/恢复交互参考 Activepieces 与 Windmill（核查许可证，仅作设计参考；首期个人命名空间并预留组织/团队扩展点，严格区分草稿编辑、不可变发布版本、导出产物与运行执行，不得混为单一状态或端点）。
 
-### Repository Responsibilities and Authority
+### MCP / WASM 轴编写边界
 
-1. `../BAAS_Cpp` runtime and parser source code is the definitive authority for automatic-fight workflow behavior.
-2. `blue_archive_auto_script/docs` (and migrated user-facing pages in `../baas-tauri/docs` / `https://baas.wiki`) documents the format, but it must follow the C++ implementation.
-3. `../GO_BAAS` owns the future server-side API, persistence, accounts, workflow lifecycle, export jobs, and BAAS-instance orchestration. It does not own the axis-authoring MCP, workflow schema, or validator, and it must follow the C++ implementation for all axis-file and runtime semantics.
-4. `../baas-auto-fight-webui` owns the frontend product and visualization. It consumes the GO_BAAS product API and the BAAS_Cpp-generated WASM/MCP workflow contract; it must not implement independent workflow semantics.
+- 历史架构见 `../BAAS_Cpp/docs/superpowers/specs/2026-08-30-auto-fight-workflow-mcp-design.md`（冲突处以 `../BAAS_Cpp/AGENTS.md` 为准）。MCP 及其可移植 Native/WASM 核心归属 `BAAS_Cpp`（`GO_BAAS` 仅可作客户端或启动器）；`BAAS` 可执行文件提供排他 `--mcp` 模式（不初始化设备或战斗，`stdio` 与仅回环 `Streamable HTTP` 共享同一服务与结果模型），职责仅限显式配置根目录内的轴文件读写/创建/重命名/导出（拦截路径穿越，覆盖/删除须显式指定目标）。
+- 调用方 AI 负责理解图文/视频/日志并决定战术策略、技能目标、超时、状态拆解、转移优先级与终态行为；MCP 严禁内嵌/调用模型、推断策略、提供修复建议/`fix_id`/补丁或自动版本迁移（版本迁移仅做只读兼容性分析，由 AI 通过常规类型化操作显式变更）。
+- 各动作/条件/状态自有解析校验与结构化诊断（稳定错误码、严重度、位置、规则 ID、证据、关联元素与契约身份），工作流层仅管跨元素与图规则；同源生成的上下文 JSON Schema 仅作引导，绝不替代元素与整图语义校验；Native 与未来 WASM 在同源同嵌入资源下模型与诊断须完全一致（Schema 查询、编辑 Diff 与导出归外层模块，不污染解析器）；校验器严禁含设备等待、重试循环或网络访问；一切编辑须为原子批次类型化域操作（引用安全重命名确定性更新引用，校验失败保持草稿修订不变，禁用文本替换、JSON Patch/Pointer、任意路径篡改或隐式级联删除）；契约身份绑定 `BAAS_Cpp` 提交 SHA（脏构建附源码摘要）。
 
-When these sources disagree about an axis file or runtime behavior, the current C++ parser and executable runtime behavior wins. Fix or report the documentation, backend, or WebUI mismatch; do not change C++ behavior merely to match stale documentation, database shapes, API payloads, or frontend assumptions.
+### GUI 视觉参考与状态图契约
 
-Before changing an automatic-fight field, parser, validator, schema, or example, find both its C++ parsing site and its runtime use sites. Derive accepted types, required/optional status, defaults, ranges, enum values, evaluation order, transition precedence, and terminal behavior from executable C++ paths. Do not infer stricter limits from examples alone.
-
-### Cross-Repository Contracts
-
-- GO_BAAS is the source of truth for its product network API contract, but not for the axis-authoring MCP or automatic-fight workflow contract. Define the GO_BAAS API in a versioned OpenAPI document before relying on it in the WebUI or external clients.
-- The WebUI must consume generated or explicitly versioned product API types from GO_BAAS and an exact BAAS_Cpp contract/WASM identity for workflow authoring. It must not invent server-only fields, persistence behavior, authorization rules, lifecycle transitions, workflow fields, or validation rules locally.
-- BAAS_Cpp and GO_BAAS must communicate through an explicit, versioned runtime protocol. Runtime events need stable workflow/version/run identifiers and enough state and transition identity for the WebUI to highlight the active node and exact selected edge.
-- Keep the stored workflow document lossless across import, draft save, version creation, and export. Backend normalization or indexing must not silently discard fields understood by BAAS_Cpp.
-- User-facing axis-file documentation belongs in `blue_archive_auto_script/docs` (or its canonical migrated counterpart in `../baas-tauri/docs` / `https://baas.wiki`). API and deployment documentation belongs with GO_BAAS. Cross-link rather than maintaining conflicting copies.
-- GO_BAAS is currently an early sketch. Its existing MySQL tables, mail code, package layout, and readiness endpoint are not approved architecture and are not authoritative constraints for the new API or database design.
-
-### MCP Axis-Authoring Boundary
-
-- The historical MCP architecture is documented in `../BAAS_Cpp/docs/superpowers/specs/2026-08-30-auto-fight-workflow-mcp-design.md`. Apply the current Core refactor decisions in `../BAAS_Cpp/AGENTS.md` where they supersede that document; MCP/WASM delivery remains a later phase.
-- The MCP implementation and its portable Native/WASM core belong to `BAAS_Cpp`, because their behavior and version are bound to the current C++ source. GO_BAAS may be a client or launcher but does not own this MCP.
-- The BAAS executable exposes an exclusive `--mcp` mode that does not initialize devices or battle execution. stdio and loopback-only Streamable HTTP are thin adapters over the same service and result model.
-- The MCP scope is axis-file authoring only; it does not own accounts, publishing, sharing, BAAS-instance control, workflow execution, monitoring, or runtime orchestration.
-- The calling AI interprets natural-language, image, video, log, or other user-provided material and decides battle strategy. The MCP server must not embed or invoke a model, infer strategy, or make ambiguous semantic decisions on the AI's behalf.
-- Each action, condition, and state remains the owner of its validate-and-parse logic and structured diagnostics. The workflow layer owns only cross-element and graph rules.
-- MCP may generate structural and contextual JSON Schemas from the same C++ definitions and current workflow/resource context. Schema guides callers but never replaces element semantic validation or whole-workflow validation.
-- The portable parser must remain suitable for Native and future WASM builds. With identical code and embedded resources, parsed models and diagnostics must agree. Schema queries, edit diffs and document exports belong to their outer modules, not to the parser's responsibilities.
-- MCP may read, create, update, rename, and export axis files only within explicitly configured workflow roots. It must reject path traversal and out-of-root targets; overwrite, delete, or other destructive behavior requires an explicit operation and target.
-- Every edit must be a typed action/condition/state/transition domain operation. Do not expose text replacement, JSON Patch, JSON Pointer, arbitrary JSON-path mutation, implicit cascade deletion, or silent data loss.
-- Successful draft creation and successful mutation must leave a valid workflow. Batches are atomic, reference-safe renames update references deterministically, and failed validation leaves the draft revision unchanged.
-- Validation returns structured diagnostics with stable error codes, severity, location, rule identity, evidence, related elements, and contract identity. MCP must not offer fixes, fix IDs, suggested patches, or automatic repair.
-- Format-version migration is read-only compatibility analysis. The AI chooses and applies every migration change through ordinary typed domain operations; MCP must not perform one-click or partial automatic migration.
-- MCP must never silently choose skills, targets, timeouts, conditions, state decomposition, action sequences, transition precedence, or terminal behavior. Those are semantic authoring decisions owned by the AI under user direction.
-- Validators must not contain device waits, retry-until-success loops, network access or live battle evaluation. Follow the current Core dependency boundary and validation scope in `../BAAS_Cpp/AGENTS.md`; do not reintroduce retired request-budget, cancellation or fixed-machine performance-gate requirements.
-- Contract identity follows the BAAS_Cpp commit, with a source digest for dirty development builds. Future protocol-facing adapters carry applicable build, contract, document/revision and resource identities; these do not require generic context objects or identity fields in every parsed Config.
-
-### Change Synchronization
-
-- A BAAS_Cpp field, parser, default, range, transition, validator, schema definition or runtime-event change requires checking affected active consumers, behavioral fixtures, examples and documentation. Record deferred MCP/WASM/schema migration work explicitly; do not expand this native refactor to implement deferred adapters or restore retired performance gates.
-- A GO_BAAS OpenAPI or persistence-lifecycle change requires checking generated clients, WebUI data access, and relevant backend/API documentation. It does not move MCP or workflow-contract authority out of BAAS_Cpp and does not require changing BAAS_Cpp unless the runtime protocol itself changes.
-- A WebUI-only layout or interaction change must not alter workflow or runtime semantics. WebUI schema handling renders or consumes BAAS_Cpp-generated schemas; it does not own a parallel schema or validator.
-- A documentation correction must cite the matching C++ parser/runtime locations when it changes stated behavior.
-- Do not duplicate semantic constants independently across repositories when they can be generated from or checked against a versioned contract. Where duplication is unavoidable, add a compatibility test or fixture.
-
-### Product and Architecture References
-
-- Use CVAT Community and its official documentation as the primary reference for project-oriented product hierarchy, resource-oriented REST APIs, OpenAPI/SDK boundaries, accounts and future permissions, background operations, progress reporting, and import/export workflows.
-- Use Activepieces and Windmill only as references for mutable drafts, immutable published versions, history, comparison, and restore/publish interaction. They do not define BAAS workflow semantics.
-- Treat these projects as design references, not dependencies or authorities. Check the license of any code before reuse; prefer implementing the agreed BAAS-specific contract rather than copying framework-specific architecture.
-- The approved product direction is a frontend/backend system: a workflow is a server resource in a personal namespace for the first release, while organization/team ownership remains an extension point.
-- Keep draft editing, immutable published versions, export artifacts, and runtime executions as distinct concepts. Do not collapse publish, export, and run into one status or endpoint.
-
-### GUI Reference Boundary
-
-For automatic-fight GUI visual design and component display behavior, use the local ComfyUI checkout at `../ComfyUI` as the primary reference. Inspect its local implementation and its locally pinned frontend version before designing node appearance, sockets/handles, links, selection and hover states, canvas navigation, execution highlighting, progress, and error display.
-
-ComfyUI is a visual and interaction reference only. It does not define BAAS workflow fields, parser rules, transition semantics, or runtime behavior. Those remain governed by `BAAS_Cpp`.
-
-The ComfyUI core checkout pins its frontend package in `requirements.txt`. If detailed frontend component source is not present in the core checkout, inspect the source matching that pinned local package version rather than relying on unrelated screenshots or a different online version.
-
-### Agreed State-Graph Contract
-
-- The first visualization milestone is a read-only state graph.
-- One state is one node. The node contains its action reference and all three possible transfer mechanisms: ordered condition transitions, `default_transition`, and `action_fail_transition`.
-- Give the three transfer mechanisms distinct ports and link styling while keeping them in the same state node.
-- Action implementation details stay hidden in the state graph. Clicking the action reference may reveal the action or navigate to the action list.
-- The unique start node is determined by top-level `start_state`, not by a state name. Exactly one start marker is allowed.
-- Multiple end states are allowed.
-- A state with no condition transitions, no default transition, and no action-fail transition is a definite terminal state.
-- A state with no condition/default transition but with an action-fail transition is success-terminal with a failure escape: successful action completion stops there, while action failure can still transfer.
-- Keep parsed workflow data immutable during execution visualization. Store live execution state as a separate ephemeral overlay.
-- Future `BAAS_Cpp` runtime events must support highlighting the active state and animating the exact selected condition/default/action-fail link before the target state becomes active.
+- **ComfyUI 视觉参考边界**：自动战斗 GUI 节点外观、端口/手柄、连线、选中/悬停态、画布导航、执行高亮、进度与错误展示以本地 `../ComfyUI`（检视其 `requirements.txt` 锁定的前端包对应源码，而非无关截图或线上其他版本）为主要视觉与交互参考；工作流字段、解析规则与运行语义仍由 `BAAS_Cpp` 决定。
+- **状态图与实时运行态契约**：首期里程碑为只读状态图。一状态一节点，节点内含动作引用（隐藏动作实现细节，点击引用可展示或跳转动作列表）及三类独立端口与连线样式的转移机制（有序 `transitions`、`default_transition`、`action_fail_transition`）；唯一入口由顶层 `start_state` 决定（仅允许一个起始标记），允许多个终态，区分确定终态（三类转移均无）与带失败逃逸的成功终态（无条件/默认转移但有 `action_fail_transition`）；解析工作流数据保持不可变，实时运行状态存为独立临时覆盖层；`BAAS_Cpp` 与 `GO_BAAS`/前端通过显式版本化运行时协议通信（携带稳定 `workflow`/`version`/`run` 标识），支持高亮当前活跃状态并在目标状态激活前精确动画展示所选中的条件/默认/失败转移连线。
