@@ -1,5 +1,9 @@
 # 自动战斗(Auto Fight)
 
+::: info 开发归属
+`baas-auto-fight-webui` 的后续前端功能将在 `baas-tauri` 的 `pur1fy_dev` 开发线开发，独立 WebUI 仓保留已有实现供迁移参考。当前开发说明见[自动战斗与识别开发](https://baas.wiki/docs/zh/reference/auto-fight-dev)；轴解析、校验与运行时语义仍以 `BAAS_Cpp` 为准。
+:::
+
 ## 简介(Introduction)
 
 本文档记录了**BAAS**自动战斗的框架以及原理, 并通过一个例子教学如何按照**BAAS**的自动战斗框架的规范书写自动战斗的轴文件

@@ -4,13 +4,21 @@
 
 ---
 
-## 1. 多仓库职责边界
+## 1. 多仓库职责边界与统一口径
 
-- **`blue_archive_auto_script`**（本仓）：Python 自动化核心（`core/`、`module/`、`src/`）、无头 FastAPI 后端（`main.service.py`、`service/`）及 Plugin API v1 运行时（`service/plugins/`）。
+后续协作与需求沟通统一按以下称呼对齐归属（涉及改动前先明确目标归属）：
+
+| 统一称呼 | 对应仓库 / 模块 | 核心职责 |
+| --- | --- | --- |
+| **BAAS Python 后端** | `blue_archive_auto_script`（本仓：`core/`、`module/`、`src/`、`main.service.py`、`service/`、`service/plugins/`） | Python 日常与总力战自动化、无头 FastAPI 四通道后端、Plugin API v1 及本地轴库管理 |
+| **cpp自动战斗** | `BAAS_Cpp`（`../BAAS_Cpp`） | 自动战斗 C++ 后端：轴解析/校验、WASM/`--mcp` 契约与 `BAAS_APP` CLI 执行器（桌面包仅发单一 `BAAS_APP`，不再构建 `BAAS_ocr_server`） |
+| **BAAS Raid** | `baas-tauri`（`../baas-tauri`，`pur1fy_dev` 开发线：`WorkspaceSwitcher` + `src/features/auto-fight/`） | 自动战斗前端工作区：轴浏览、编辑、WASM 校验、运行监控与未来轴分发仓库界面 |
+| **GO BAAS** | `GO_BAAS`（`../GO_BAAS`） | 轴分发服务端：账号、发布/版本、轴市场与分发 API（须遵循 `BAAS_Cpp` 语义；后续通过 CGO 静态链接 C++ 校验核心实现零 IPC 单二进制） |
+| **tauri 更新器（BAAS 安装器）** | `baas-tauri`（`crates/baas-updater/`、`baasx/`、安装更新流） | 主力客户端及安装更新器，负责 Python 后端与 `cpp自动战斗`（独立目录 `environment/baas_cpp`）的安装与更新，并维护权威文档站（`docs/` → `https://baas.wiki`） |
+
 - **PyQt5 冻结**：`gui/`（旧版桌面端，入口 `window.py`）已**冻结**，仅留迁移提示与快照（`gui/components/legacy_ui_notice.py`、`gui/util/legacy_migration.py`）。**严禁在 `core/` 或 `module/` 新增任何 `gui.*` 导入**，以免破坏无头 `[service]` 模式（Tauri / WebUI / Android）。
-- **`baas-tauri`**（`Kiramei/baas-tauri`，`../baas-tauri`）：主力桌面 / Android / WebUI 前端（`src/`、`src-tauri/`）、Rust 更新器（`crates/baas-updater/`）、CLI（`baasx/`）及**权威用户与开发者文档站**（`docs/` → `https://baas.wiki`）。
-- **`BAAS_Cpp`**（`pur1fying/BAAS_Cpp`，`../BAAS_Cpp`）：自动战斗解析器与运行时的唯一权威实现，并维护 C++ OCR 服务端（`BAAS_ocr_server` / Android `libBAAS_ocr_server.so`；预编译包发布至 `pur1fying/BAAS_Cpp_prebuild`，由本仓 `core/ocr/baas_ocr_client/` 消费）。
-- **`GO_BAAS`**（`../GO_BAAS`）与 **`baas-auto-fight-webui`**（`../baas-auto-fight-webui`）：自动战斗工作流平台服务端与前端（须遵循 `BAAS_Cpp` 语义）。
+- **OCR 与 `cpp自动战斗` 目录解耦**：历史 `BAAS_ocr_server` 保留在 `core/ocr/baas_ocr_client/bin`（Android 走 `bin-android/`）不动，与 `environment/baas_cpp` 彻底分离，避免更新 `BAAS_Cpp` 时破坏日常 OCR。
+- **独立 WebUI 仓**：`baas-auto-fight-webui`（`../baas-auto-fight-webui`）仅保留已有实现供迁移参考，后续前端功能统一在 `baas-tauri` 的 `pur1fy_dev` 开发。
 
 ---
 
@@ -36,8 +44,9 @@
 1. **禁止提交根目录 `.gitignore`**：本地忽略一律写入 `.git/info/exclude`。
 2. **禁止在 `core/`、`module/` 新增 `gui.*` 导入**：`service/injection.py` 仅为历史遗留做无头桩替换。
 3. **配置同步链**：修改 `core/config/default_config.py` 后**必须运行 `develop_tools/generate_dataclass_code.py`** 同步 `generated_user_config.py` / `generated_static_config.py`，并保持与 `baas-tauri` `sync` JSON-Pointer 兼容；前端控件或文档同步记录到 `Kiramei/baas-tauri` Issue/PR。
-4. **Android `service/` Overlay**：`baas-tauri` Android `bootstrap.py` 通过 `BAAS_SERVICE_OVERLAY_ROOT` 在 `sys.path` 前部覆写 14 个 `service/` 传输/配置/更新文件（含 `service/app.py`、`service/conf/manager.py`、`service/update/setup_schema.py`）；修改前须核对协议兼容，排障核对 APK 版本与模块 `__file__`。
-5. **编码、换行与英文注释**：统一 UTF-8，编辑既有文件**严格保留 LF/CRLF**；新增/修改的 Python 代码**注释与文档字符串统一使用英文**（仅游戏内真实 OCR 关键词字面量保留原语种），保持实现精简、不留死代码。
+4. **`service/` 接口与四通道红线（必读 `backend-service.mdx`）**：新增或修改 `service/` 接口、认证、通道或传输协议前，**必须先阅读 `../baas-tauri/docs/content/docs/zh/reference/backend-service.mdx`（在线 `https://baas.wiki/docs/zh/reference/backend-service/`）**。HTTP 路由仅用于 `/health`、`/auth/*`、本机回环诊断等辅助接口；一切业务能力（包括本地轴库 CRUD、任务触发、运行事件推送）必须走 `service/channels/` 共用处理器（`Trigger` / `Provider` / `Sync` / `Remote`），以统一复用加密 WebSocket、本机 Named Pipe 与共享内存及 Control/Resume 认证边界——**严禁另起绕开认证会话或仅校验 Remember Cookie / 回环豁免的业务 REST 路由**。阻塞磁盘/计算 I/O 必须经 `service/runtime.py` 的 `run_blocking()` 落到线程池，禁止阻塞 FastAPI 事件循环；修改协议任一端时须同步核对另一端实现。
+5. **Android `service/` Overlay**：`baas-tauri` Android `bootstrap.py` 通过 `BAAS_SERVICE_OVERLAY_ROOT` 在 `sys.path` 前部覆写 14 个 `service/` 传输/配置/更新文件（含 `service/app.py`、`service/conf/manager.py`、`service/update/setup_schema.py`）；修改前须核对协议兼容，排障核对 APK 版本与模块 `__file__`。
+6. **编码、换行与英文注释**：统一 UTF-8，编辑既有文件**严格保留 LF/CRLF**；新增/修改的 Python 代码**注释与文档字符串统一使用英文**（仅游戏内真实 OCR 关键词字面量保留原语种），保持实现精简、不留死代码。
 
 ---
 
@@ -89,20 +98,20 @@ python -m py_compile <changed_files.py>
 - **分支**：`blue_archive_auto_script` 的 PR **默认合入 `master`**；`BAAS_Cpp`、`baas-auto-fight-webui`、`GO_BAAS` 的 PR **默认合入 `main`**；**`Kiramei/baas-tauri` 以该仓自身规则及后续 `AGENTS.md` 为准**。
 - **Commit**：Conventional Commits（`feat`/`fix`/`refactor`/`docs`/`chore`）。
 - **PR 关联 Issue**：相关 Issue 须显式关联——**默认 `Ref #编号`**（跨仓全称 `Ref owner/repo#编号`），仅确认完整解决且合并即关闭时用 `Fixes`/`Closes #编号`；涉及前端/更新器/文档同步时注明跨仓 Issue/PR 链接。
-- **Issue 分流**：Python 逻辑/模板/服务 Bug → `pur1fying/blue_archive_auto_script`；Tauri UI/更新器/CLI/文档 → `Kiramei/baas-tauri`；自动战斗核心/OCR 服务端 → `pur1fying/BAAS_Cpp`。
+- **Issue 分流**：Python 逻辑/模板/服务 Bug → `pur1fying/blue_archive_auto_script`；Tauri UI/自动战斗工作台/更新器/CLI/文档 → `Kiramei/baas-tauri`；自动战斗核心/OCR 服务端 → `pur1fying/BAAS_Cpp`。
 
 ---
 
 ## 9. 自动战斗（Auto Fight / 轴文件）跨仓库规则
 
-适用范围：`../BAAS_Cpp`、`.`（`blue_archive_auto_script`）、`../GO_BAAS`、`../baas-auto-fight-webui`。计划或修改任何 C++ 源码、头文件或 CMake 构建前，**必须先阅读 `../BAAS_Cpp/AGENTS.md` 与 `../baas-tauri/docs/content/docs/zh/reference/cpp-architecture.mdx`**（涵盖 C++20 命名/保护宏、Execution Context 模式、四层 CMake DAG、纯净 Workflow Core 依赖边界、2026-09-05 单模型重构决策及「先完成全部代码再首次构建测试」纪律，其最新决策优先于 `2026-08-30` 历史设计稿）。
+适用范围：`../BAAS_Cpp`、`.`（`blue_archive_auto_script`）、`../GO_BAAS`、`../baas-tauri` 及迁移参考仓 `../baas-auto-fight-webui`。计划或修改任何 C++ 源码、头文件或 CMake 构建前，**必须先阅读 `../BAAS_Cpp/AGENTS.md` 与 `../baas-tauri/docs/content/docs/zh/reference/cpp-architecture.mdx`**（涵盖 C++20 命名/保护宏、Execution Context 模式、四层 CMake DAG、纯净 Workflow Core 依赖边界、2026-09-05 单模型重构决策及「先完成全部代码再首次构建测试」纪律，其最新决策优先于 `2026-08-30` 历史设计稿）。
 
 ### 仓库职责与语义权威
 
 1. **`../BAAS_Cpp`**：自动战斗工作流解析器、校验器、WASM/`--mcp` 契约与运行时行为的**唯一权威**。
 2. **本仓 `docs/` 与 `../baas-tauri/docs`（`https://baas.wiki`）**：用户向轴格式文档（API 与部署文档归 `../GO_BAAS`，彼此交叉链接而非维护冲突副本），必须严格遵循 C++ 实现；文档修订改变行为描述时须注明对应 C++ 解析/运行时源码位置。
 3. **`../GO_BAAS`**：服务端产品 API（须先在版本化 OpenAPI 文档中定义）、账号权限、工作流生命周期、导出任务与实例编排的权威；不拥有轴编写 MCP、Schema 或校验器（当前早期 MySQL 表、邮件代码与 `/readiness` 草稿非既定架构约束）。服务端在导入、草稿保存、发版与导出全链路必须**无损保留原始轴 JSON**，严禁静默丢弃 `BAAS_Cpp` 可识别字段。
-4. **`../baas-auto-fight-webui`**：前端工作台与可视化，消费 `GO_BAAS` 生成/版本化 API 类型及精确锁定的 `BAAS_Cpp` WASM/`--mcp` 契约，严禁在本地自造服务端字段、权限生命周期或独立工作流校验规则。
+4. **`../baas-tauri`**：承接 `baas-auto-fight-webui` 的自动战斗前端工作台与可视化，后续功能在 `pur1fy_dev` 开发线推进；独立 WebUI 仓保留已有实现供迁移参考。消费 `GO_BAAS` 生成/版本化 API 类型及精确锁定的 `BAAS_Cpp` WASM/`--mcp` 契约，严禁在本地自造服务端字段、权限生命周期或独立工作流校验规则。
 
 当文档、后端或前端与当前 C++ 解析器/运行时冲突时，以可执行 C++ 代码为准（修文档/后端/前端，不为迁就过期假设改 C++）。修改字段、解析、校验、Schema 或示例前须同时核对 C++ 解析点与运行时消费点，严禁仅凭示例推断更严限制；避免跨仓手抄语义常量（不可避免时补兼容性夹具/测试）。产品层级、REST/OpenAPI、异步进度与导入导出参考 CVAT Community，可变草稿与不可变发布版本历史/对比/恢复交互参考 Activepieces 与 Windmill（核查许可证，仅作设计参考；首期个人命名空间并预留组织/团队扩展点，严格区分草稿编辑、不可变发布版本、导出产物与运行执行，不得混为单一状态或端点）。
 
