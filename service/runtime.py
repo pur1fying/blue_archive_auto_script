@@ -637,7 +637,9 @@ class ServiceRuntime:
         return await self._run_plugin_owned_task(config_id, task_name, set_log=set_log)
 
     async def run_plugin_automation(self, config_id: str, plugin_id: str, action_id: str, settings: dict, set_log=None, *, inputs=None) -> Dict[str, Any]:
-        from .plugins.automation import HOST_ACTIONS, run_auto_push, run_hoard, scan_hoard_mail, validate_auto_settings
+        from .plugins.automation import (
+            AUTO_PUSH_STAGE_KEYS, HOST_ACTIONS, run_auto_push, run_hoard, scan_hoard_mail, validate_auto_settings,
+        )
         from .plugins.hoard_plan import build_hoard_plan, public_hoard_plan
         from .plugins.errors import require
         require(action_id in HOST_ACTIONS.get(plugin_id, ()), "UNSUPPORTED_AUTOMATION", "Host automation is not supported.")
@@ -654,7 +656,10 @@ class ServiceRuntime:
                 # Client snapshots are forecasts only. The executor scans again.
                 handler = lambda baas: run_hoard(baas, settings)
         else:
-            validate_auto_settings(settings)
+            stage_key = AUTO_PUSH_STAGE_KEYS.get(action_id)
+            if stage_key is not None and inputs and stage_key in inputs:
+                settings = {**settings, stage_key: inputs[stage_key]}
+            validate_auto_settings(settings, action_id)
             handler = lambda baas: run_auto_push(baas, action_id, settings)
         return await self._run_plugin_owned_task(config_id, plugin_id + ":" + action_id, set_log=set_log, handler=handler)
 
