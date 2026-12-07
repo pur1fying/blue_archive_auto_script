@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+import warnings
 from unittest import mock
 
 _ROOT = os.path.dirname(
@@ -175,6 +176,11 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
                 return
             except PermissionError:
                 time.sleep(0.5 * (attempt + 1))
+        warnings.warn(
+            f"temporary directory {self._tmp.name} could not be removed",
+            RuntimeWarning,
+            stacklevel=1,
+        )
 
     def _install_fake_spawn(self, mode):
         real_popen = subprocess.Popen
@@ -287,6 +293,50 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
         instance.close()
         self.assertIsNotNone(self._spawned[0].wait(timeout=10))
         self.assertIsNone(instance.client.server_process)
+
+    def test_stop_server_keeps_reference_when_force_fails(self):
+        # A server that cannot be terminated must keep the process handle so
+        # the caller can retry; the error names the pid.
+        instance = self._make_ocr("ignore_exit")
+        process = self._spawned[0]
+        with mock.patch.object(
+            client_module.BaasOcrClient, "_force_stop", lambda _self, _p: False
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                instance.client.stop_server(timeout=1)
+        self.assertIn(str(process.pid), str(ctx.exception))
+        self.assertIs(instance.client.server_process, process)
+        # A later stop can still reap the process once the patch is lifted.
+        instance.client.stop_server(timeout=1)
+        self.assertIsNotNone(process.wait(timeout=10))
+        self.assertIsNone(instance.client.server_process)
+
+    def test_discard_server_keeps_reference_when_unkillable(self):
+        instance = self._new_baas_ocr()
+        fake_process = mock.MagicMock()
+        fake_process.poll.return_value = None
+        fake_process.wait.side_effect = subprocess.TimeoutExpired(
+            cmd="fake", timeout=2
+        )
+        instance.client.server_process = fake_process
+        with mock.patch.object(
+            client_module.BaasOcrClient, "_force_stop", lambda _self, _p: False
+        ):
+            self.assertFalse(instance.client._discard_server())
+        self.assertIs(instance.client.server_process, fake_process)
+
+    def test_init_failure_original_exception_survives_cleanup_error(self):
+        # Cleanup errors must never replace the original OCR exception.
+        instance = self._new_baas_ocr()
+        self._install_fake_spawn("init_fail")
+        with mock.patch.object(
+            client_module.BaasOcrClient,
+            "stop_server",
+            side_effect=RuntimeError("cleanup exploded"),
+        ):
+            with self.assertRaises(OcrInternalError) as ctx:
+                instance._init_client(["en-us"])
+        self.assertIn("Init Model Error", str(ctx.exception))
 
 
 if __name__ == "__main__":

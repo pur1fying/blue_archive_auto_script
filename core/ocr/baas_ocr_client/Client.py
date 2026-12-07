@@ -135,7 +135,8 @@ class BaasOcrClient:
         except Exception:
             # A server that never becomes ready must not be left behind: an
             # orphaned BAAS_ocr_server keeps the executable locked and blocks
-            # repository updates on Windows.
+            # repository updates on Windows. _discard_server never raises, so
+            # the original start failure propagates unchanged.
             self._discard_server()
             raise
 
@@ -163,13 +164,15 @@ class BaasOcrClient:
 
     def stop_server(self, timeout=10):
         # Idempotent: a server that was never started, already stopped, or
-        # died on its own must not raise on repeated calls.
+        # died on its own must not raise on repeated calls. The process
+        # reference is kept until the child is confirmed to have exited, so
+        # a failed stop can be retried instead of losing the handle.
         process = self.server_process
         if process is None:
             return
-        self.server_process = None
         try:
             if process.poll() is not None:
+                self.server_process = None
                 return
             try:
                 if process.stdin is not None:
@@ -186,11 +189,14 @@ class BaasOcrClient:
             if return_code is None:
                 # The server ignored the exit command: terminate it so the
                 # executable is released for repository updates.
-                if not self._force_stop(process):
-                    raise RuntimeError(
-                        "Fail to stop server: process did not terminate."
-                    )
-                return
+                if self._force_stop(process):
+                    self.server_process = None
+                    return
+                raise RuntimeError(
+                    f"Fail to stop server: process {process.pid} "
+                    "did not terminate."
+                )
+            self.server_process = None
             if return_code != 0:
                 raise RuntimeError("Fail to stop server.")
         finally:
@@ -220,11 +226,15 @@ class BaasOcrClient:
         return process.poll() is not None
 
     def _discard_server(self):
-        """Release a server child that failed to start."""
+        """Release a server child that failed to start.
+
+        Returns True when the child is confirmed to have exited. On failure
+        the process reference is kept so the caller can retry or report it.
+        This method never raises, so it cannot mask the start failure.
+        """
         process = self.server_process
-        self.server_process = None
         if process is None:
-            return
+            return True
         try:
             if process.stdin is not None:
                 process.stdin.close()
@@ -232,10 +242,14 @@ class BaasOcrClient:
             pass
         try:
             process.wait(timeout=2)
-            return
+            self.server_process = None
+            return True
         except subprocess.TimeoutExpired:
             pass
-        self._force_stop(process)
+        if self._force_stop(process):
+            self.server_process = None
+            return True
+        return False
 
     def init_model(self, language: list[str], gpu_id=-1, num_thread=4, EnableCpuMemoryArena=False):
         url = self.config.base_url + "/init_model"

@@ -111,12 +111,18 @@ class Baas_ocr:
         except Exception:
             # Initialization failed after the server started: release the
             # child process so a failed OCR start cannot leave an orphaned
-            # BAAS_ocr_server holding the executable and the OCR port.
+            # BAAS_ocr_server holding the executable and the OCR port. The
+            # original exception always propagates unchanged.
             try:
                 self.client.stop_server()
             except Exception:
                 self.logger.warning(
                     "OCR server cleanup failed after initialization error."
+                )
+            residual = self.client.server_process
+            if residual is not None:
+                self.logger.warning(
+                    f"OCR server process {residual.pid} could not be released."
                 )
             raise
 
