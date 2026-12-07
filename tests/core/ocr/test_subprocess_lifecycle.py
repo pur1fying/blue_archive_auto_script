@@ -120,7 +120,7 @@ class _Logger:
 class OcrSubprocessLifecycleTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(self._cleanup_tmp_dir)
         self._bin = os.path.join(self._tmp.name, "bin")
         os.makedirs(os.path.join(self._bin, "config"))
         self._port = self._free_port()
@@ -163,6 +163,18 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
                     process.wait(timeout=5)
                 except Exception:
                     pass
+
+    def _cleanup_tmp_dir(self):
+        # Windows can hold directory handles briefly after a child process
+        # exits (or while security software scans the area). Retry instead
+        # of failing an otherwise passing test; a leftover temp directory
+        # is harmless.
+        for attempt in range(5):
+            try:
+                self._tmp.cleanup()
+                return
+            except PermissionError:
+                time.sleep(0.5 * (attempt + 1))
 
     def _install_fake_spawn(self, mode):
         real_popen = subprocess.Popen
