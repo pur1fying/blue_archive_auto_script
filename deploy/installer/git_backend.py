@@ -177,11 +177,41 @@ def fetch_and_reset_branch(repo, branch: str, *, remote_name: str = "origin", ca
         remote.fetch([refspec], callbacks=callbacks or NonInteractiveCallbacks(), proxy=git_proxy(remote.url))
     commit = repo.revparse_single(remote_ref).peel(pygit2.Commit)
     local_ref = f"refs/heads/{branch}"
-    repo.references.create(local_ref, commit.id, force=True)
-    repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]
-    repo.set_head(local_ref)
-    repo.reset(commit.id, ResetMode.HARD)
+    # Remember the installed state before moving the branch ref. If the hard
+    # reset fails (for example a locked executable on Windows), leaving HEAD
+    # at the new revision while the files are still stale would make every
+    # later SHA-based update check report "up to date" forever.
+    try:
+        previous_ref = repo.references[local_ref].target
+    except KeyError:
+        previous_ref = None
+    previous_head = repo.head.target if repo.head_is_detached else repo.head.name
+    try:
+        repo.references.create(local_ref, commit.id, force=True)
+        repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]
+        repo.set_head(local_ref)
+        repo.reset(commit.id, ResetMode.HARD)
+    except Exception:
+        _restore_reference(repo, local_ref, previous_ref)
+        if previous_head is not None:
+            try:
+                repo.set_head(previous_head)
+            except Exception:
+                pass
+        raise
     return str(commit.id)
+
+
+def _restore_reference(repo, ref_name: str, target) -> None:
+    """Best-effort restore of a branch ref moved before a failed reset."""
+    try:
+        if target is None:
+            repo.references.delete(ref_name)
+        else:
+            repo.references.create(ref_name, target, force=True)
+    except Exception:
+        # The original error matters more than rollback diagnostics.
+        pass
 
 
 def rollback_repository(repo, target: str) -> str:
