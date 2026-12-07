@@ -198,27 +198,52 @@ def fetch_and_reset_branch(repo, branch: str, *, remote_name: str = "origin", ca
         repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]
         repo.set_head(local_ref)
         repo.reset(commit.id, ResetMode.HARD)
-    except Exception:
-        _restore_reference(repo, local_ref, previous_ref)
-        if previous_head is not None:
-            try:
-                repo.set_head(previous_head)
-            except Exception:
-                pass
+    except Exception as exc:
+        _restore_after_failed_reset(
+            repo, local_ref, previous_ref, previous_head, exc
+        )
         raise
     return str(commit.id)
 
 
-def _restore_reference(repo, ref_name: str, target) -> None:
-    """Best-effort restore of a branch ref moved before a failed reset."""
+def _restore_after_failed_reset(
+    repo, ref_name: str, previous_ref, previous_head, error: Exception
+) -> None:
+    """Restore refs moved before a failed reset.
+
+    The original update error remains the primary exception. If the rollback
+    itself fails, a RuntimeError naming the rollback failures and warning
+    about a potentially inconsistent repository is raised instead (chained
+    from the original error), so a silent repository corruption is not
+    possible.
+    """
+    rollback_errors = []
     try:
-        if target is None:
+        _restore_reference(repo, ref_name, previous_ref)
+    except Exception as rollback_error:
+        rollback_errors.append(f"branch ref {ref_name}: {rollback_error}")
+    if previous_head is not None:
+        try:
+            repo.set_head(previous_head)
+        except Exception as rollback_error:
+            rollback_errors.append(f"HEAD: {rollback_error}")
+    if rollback_errors:
+        raise RuntimeError(
+            f"{error}; rollback failed ({'; '.join(rollback_errors)}); "
+            "the repository may be inconsistent"
+        ) from error
+
+
+def _restore_reference(repo, ref_name: str, target) -> None:
+    """Restore a branch ref moved before a failed reset.
+
+    Raises on failure; the caller reports it alongside the original error.
+    """
+    if target is None:
+        if ref_name in repo.references:
             repo.references.delete(ref_name)
-        else:
-            repo.references.create(ref_name, target, force=True)
-    except Exception:
-        # The original error matters more than rollback diagnostics.
-        pass
+    else:
+        repo.references.create(ref_name, target, force=True)
 
 
 def rollback_repository(repo, target: str) -> str:

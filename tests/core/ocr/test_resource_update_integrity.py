@@ -74,6 +74,47 @@ class _ResetFailingRepo:
         raise self._error
 
 
+class _ReferencesProxy:
+    """Delegates to a real References; fails creates matching a target."""
+
+    def __init__(self, references, owner):
+        self._references = references
+        self._owner = owner
+
+    def __getattr__(self, name):
+        return getattr(self._references, name)
+
+    def __getitem__(self, name):
+        return self._references[name]
+
+    def __contains__(self, name):
+        return name in self._references
+
+    def create(self, name, target, force=False):
+        if str(target) == self._owner._rollback_target:
+            raise RuntimeError("ref restore blocked")
+        return self._references.create(name, target, force=force)
+
+    def delete(self, name):
+        return self._references.delete(name)
+
+
+class _RollbackFailingRepo:
+    """Delegates to a real repository; the reset fails and so does the ref restore."""
+
+    def __init__(self, repo, error, rollback_target):
+        self._repo = repo
+        self._error = error
+        self._rollback_target = str(rollback_target)
+        self.references = _ReferencesProxy(repo.references, self)
+
+    def __getattr__(self, name):
+        return getattr(self._repo, name)
+
+    def reset(self, *args, **kwargs):
+        raise self._error
+
+
 class _LoggerStub:
     def __init__(self):
         self.messages = []
@@ -194,6 +235,78 @@ class FetchAndResetIntegrityTests(RepoFixtureMixin, unittest.TestCase):
         with open(os.path.join(install_dir, PAYLOAD), "rb") as handle:
             self.assertEqual(handle.read(), V2_CONTENT)
 
+    def test_failed_reset_reports_rollback_failure(self):
+        # When the rollback itself fails, the error must name it instead of
+        # silently leaving the repository in an unknown state.
+        install = pygit2.Repository(self._install)
+        self.addCleanup(install.free)
+        proxy = _RollbackFailingRepo(install, RuntimeError("locked"), self._v1)
+        with self.assertRaises(RuntimeError) as ctx:
+            fetch_and_reset_branch(proxy, self._branch)
+        message = str(ctx.exception)
+        self.assertIn("locked", message)
+        self.assertIn("rollback failed", message)
+        self.assertIn("may be inconsistent", message)
+        self.assertIsInstance(ctx.exception.__cause__, RuntimeError)
+
+    def test_partial_update_recovers_after_handle_release(self):
+        # Three tracked files; the middle one is held open while the update
+        # runs, so the hard reset fails partway (the first file is rewritten,
+        # the locked one fails, the rest stay). After the handle is released
+        # the retry must restore a consistent installation.
+        source_dir = os.path.join(self._root, "multi-source")
+        os.makedirs(source_dir)
+        src = pygit2.init_repository(source_dir)
+        sig = pygit2.Signature("baas test", "baas@example.invalid")
+        names = ["a.txt", "b.txt", "c.txt"]
+
+        def commit_all(suffix, message, parents):
+            for name in names:
+                with open(os.path.join(source_dir, name), "w") as handle:
+                    handle.write(name + suffix)
+            index = src.index
+            for name in names:
+                index.add(name)
+            index.write()
+            src.create_commit(
+                "HEAD", sig, sig, message, index.write_tree(), parents
+            )
+
+        commit_all("-v1", "v1", [])
+        v1 = str(src.head.target)
+        branch = src.head.shorthand
+        commit_all("-v2", "v2", [src.head.target])
+        v2 = str(src.head.target)
+
+        install_dir = os.path.join(self._root, "multi-install")
+        install = pygit2.clone_repository(source_dir, install_dir)
+        install.reset(pygit2.Oid(hex=v1), ResetMode.HARD)
+        self.addCleanup(install.free)
+
+        held = open(os.path.join(install_dir, "b.txt"), "rb")
+        self.addCleanup(held.close)
+        # pygit2 surfaces libgit2 file-lock failures as OSError.
+        with self.assertRaises(OSError):
+            fetch_and_reset_branch(install, branch)
+        # The failed update rolled the refs back and left a partial tree.
+        self.assertEqual(str(install.head.target), v1)
+        self.assertEqual(install.head.shorthand, branch)
+        for name, expected in (
+            ("a.txt", "a.txt-v2"),
+            ("b.txt", "b.txt-v1"),
+            ("c.txt", "c.txt-v1"),
+        ):
+            with open(os.path.join(install_dir, name)) as handle:
+                self.assertEqual(handle.read(), expected)
+
+        held.close()
+        result = fetch_and_reset_branch(install, branch)
+        self.assertEqual(result, v2)
+        self.assertEqual(str(install.head.target), v2)
+        for name in names:
+            with open(os.path.join(install_dir, name)) as handle:
+                self.assertEqual(handle.read(), name + "-v2")
+
 
 class TrackedDriftTests(RepoFixtureMixin, unittest.TestCase):
     def test_untracked_runtime_files_are_not_drift(self):
@@ -213,6 +326,22 @@ class TrackedDriftTests(RepoFixtureMixin, unittest.TestCase):
         self.assertTrue(server_installer._has_tracked_drift(self._install))
 
     def test_clean_installation_is_not_drift(self):
+        self.assertFalse(server_installer._has_tracked_drift(self._install))
+
+    def test_same_length_corruption_with_restored_mtime_is_not_drift(self):
+        # git's stat cache treats a same-size file carrying the original
+        # mtime as unchanged, so the drift probe cannot see this corruption
+        # shape. This documents the known limitation: the probe is a
+        # git-status-style drift check, not a strict content-hash audit;
+        # full hash verification would be required to catch it (possible
+        # follow-up, deliberately out of scope here).
+        path = self._payload_path()
+        stat_before = os.stat(path)
+        with open(path, "wb") as handle:
+            handle.write(bytes(len(V1_CONTENT)))
+        # Restore the exact 100ns timestamps; float seconds would round and
+        # defeat the point of the experiment.
+        os.utime(path, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns))
         self.assertFalse(server_installer._has_tracked_drift(self._install))
 
 
