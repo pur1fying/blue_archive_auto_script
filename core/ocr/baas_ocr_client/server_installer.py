@@ -251,6 +251,22 @@ def _has_tracked_drift(repo_path: str) -> bool:
     return any(int(entry) & _TRACKED_DRIFT_MASK for entry in status.values())
 
 
+def _repair_if_drifted(manager, logger) -> bool:
+    """Repair drifted tracked files locally; return True when repaired.
+
+    The repair resets to the recorded revision, so it works without any
+    network access. The prebuild repository tracks only shipped files, and
+    the updater discards tracked local changes anyway.
+    """
+    if not _has_tracked_drift(manager.repo_path):
+        return False
+    logger.warning(
+        "Installed OCR files differ from the recorded revision; repairing."
+    )
+    manager.repair_worktree()
+    return True
+
+
 class OcrRepoManager:
     """Manage the OCR prebuild repository exclusively through pygit2."""
 
@@ -365,6 +381,8 @@ def check_git(logger):
 
     if not remote_sha:
         logger.warning(f"Remote branch '{TARGET_BRANCH}' not found.")
+        # Tracked-file repair is local and does not need the remote.
+        _repair_if_drifted(manager, logger)
         return
 
     logger.info(f"remote_sha: {remote_sha}")
@@ -374,14 +392,8 @@ def check_git(logger):
     if local_sha == remote_sha:
         # The recorded revision can match while the working tree drifted
         # (interrupted reset, partially written files). Repair instead of
-        # skipping: the prebuild repository tracks only shipped files, and
-        # the updater discards tracked local changes anyway.
-        if _has_tracked_drift(manager.repo_path):
-            logger.warning(
-                "Installed OCR files differ from the recorded revision; repairing."
-            )
-            manager.repair_worktree()
-        else:
+        # skipping; see _repair_if_drifted for the policy.
+        if not _repair_if_drifted(manager, logger):
             logger.info("Ocr Server No updates available.")
         return
 

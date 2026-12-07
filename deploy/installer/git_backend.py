@@ -180,12 +180,19 @@ def fetch_and_reset_branch(repo, branch: str, *, remote_name: str = "origin", ca
     # Remember the installed state before moving the branch ref. If the hard
     # reset fails (for example a locked executable on Windows), leaving HEAD
     # at the new revision while the files are still stale would make every
-    # later SHA-based update check report "up to date" forever.
+    # later SHA-based update check report "up to date" forever. An
+    # initialized repository may still have an unborn HEAD (no commits yet);
+    # repo.head raises there, so read the symbolic HEAD target instead.
     try:
         previous_ref = repo.references[local_ref].target
     except KeyError:
         previous_ref = None
-    previous_head = repo.head.target if repo.head_is_detached else repo.head.name
+    if repo.head_is_unborn:
+        previous_head = repo.references["HEAD"].target
+    elif repo.head_is_detached:
+        previous_head = repo.head.target
+    else:
+        previous_head = repo.head.name
     try:
         repo.references.create(local_ref, commit.id, force=True)
         repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]

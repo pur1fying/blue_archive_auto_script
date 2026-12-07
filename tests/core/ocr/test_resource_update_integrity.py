@@ -162,6 +162,38 @@ class FetchAndResetIntegrityTests(RepoFixtureMixin, unittest.TestCase):
         self.assertNotIn(f"refs/heads/{self._branch}", install.references)
         self.assertEqual(install.head.name, "refs/heads/other")
 
+    def test_failed_reset_on_unborn_head_restores_state(self):
+        # An initialized repository may still have an unborn HEAD (no
+        # commits yet); the service update path accepts that state as a
+        # valid repository. The HEAD snapshot must not raise there, and a
+        # failed reset must still restore the original unborn state.
+        install_dir = os.path.join(self._root, "unborn-install")
+        os.makedirs(install_dir)
+        repo = pygit2.init_repository(install_dir)
+        self.addCleanup(repo.free)
+        repo.remotes.create("origin", self._source)
+        self.assertTrue(repo.head_is_unborn)
+        original_head = repo.references["HEAD"].target
+        proxy = _ResetFailingRepo(repo, RuntimeError("locked"))
+        with self.assertRaises(RuntimeError):
+            fetch_and_reset_branch(proxy, self._branch)
+        self.assertTrue(repo.head_is_unborn)
+        self.assertEqual(repo.references["HEAD"].target, original_head)
+        self.assertNotIn(f"refs/heads/{self._branch}", repo.references)
+
+    def test_successful_update_on_unborn_head(self):
+        # The same valid-but-unborn state must still update normally.
+        install_dir = os.path.join(self._root, "unborn-update")
+        os.makedirs(install_dir)
+        repo = pygit2.init_repository(install_dir)
+        self.addCleanup(repo.free)
+        repo.remotes.create("origin", self._source)
+        result = fetch_and_reset_branch(repo, self._branch)
+        self.assertEqual(result, self._v2)
+        self.assertEqual(str(repo.head.target), self._v2)
+        with open(os.path.join(install_dir, PAYLOAD), "rb") as handle:
+            self.assertEqual(handle.read(), V2_CONTENT)
+
 
 class TrackedDriftTests(RepoFixtureMixin, unittest.TestCase):
     def test_untracked_runtime_files_are_not_drift(self):
@@ -207,6 +239,25 @@ class CheckGitRepairTests(RepoFixtureMixin, unittest.TestCase):
     def test_clean_installation_stays_skipped(self):
         logger = self._run_check_git()
         self.assertTrue(logger.has("info", "No updates available"))
+        self.assertEqual(self._read_payload(), V1_CONTENT)
+
+    def test_unavailable_remote_still_repairs_drift(self):
+        # The repair is local: when the prebuild remote cannot be reached,
+        # drifted tracked files must still heal instead of staying broken.
+        with open(self._payload_path(), "wb") as handle:
+            handle.write(bytes(len(V1_CONTENT)))
+
+        def _unreachable(url, branch):
+            raise OSError("network down")
+
+        logger = _LoggerStub()
+        with mock.patch.object(server_installer, "SERVER_BIN_DIR", self._install), \
+                mock.patch.object(server_installer, "OCR_SERVER_PREBUILD_URL", self._source), \
+                mock.patch.object(server_installer, "TARGET_BRANCH", self._branch), \
+                mock.patch.object(server_installer, "remote_branch_sha", _unreachable):
+            server_installer.check_git(logger)
+        self.assertTrue(logger.has("warning", "not found"))
+        self.assertTrue(logger.has("warning", "repairing"))
         self.assertEqual(self._read_payload(), V1_CONTENT)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows file locking required")
