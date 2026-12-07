@@ -135,8 +135,13 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
         ) as handle:
             json.dump(config, handle)
         # The executable existence check only needs a file; the spawn itself
-        # is redirected to the fake server below.
-        with open(os.path.join(self._bin, "BAAS_ocr_server.exe"), "wb") as handle:
+        # is redirected to the fake server below. The name must follow the
+        # platform-specific executable_name (BAAS_ocr_server.exe on Windows,
+        # BAAS_ocr_server on Linux/macOS).
+        with open(
+            os.path.join(self._bin, client_module.BaasOcrClient.executable_name),
+            "wb",
+        ) as handle:
             handle.write(b"MZ")
         self._fake = os.path.join(self._tmp.name, "fake_server.py")
         with open(self._fake, "w", encoding="utf-8") as handle:
@@ -161,8 +166,15 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
 
     def _install_fake_spawn(self, mode):
         real_popen = subprocess.Popen
+        exe_name = client_module.BaasOcrClient.executable_name
 
         def fake_popen(exe, *args, **kwargs):
+            command = exe if isinstance(exe, (list, tuple)) else [exe]
+            first = str(command[0]) if command else ""
+            if not first.endswith(exe_name):
+                # Only intercept the OCR server spawn; helper commands such
+                # as the Linux chmod run must reach the real Popen.
+                return real_popen(exe, *args, **kwargs)
             process = real_popen(
                 [sys.executable, "-u", self._fake, mode, str(self._port)],
                 **kwargs,
