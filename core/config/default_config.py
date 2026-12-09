@@ -3585,7 +3585,7 @@ STATIC_DEFAULT_CONFIG = '''
     },
     "current_game_activity": {
         "CN": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics",
-        "Global": "PandemicHazardAMiraclePancake",
+        "Global": "DiveIntoOcean",
         "JP": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics"
     },
     "dailyGameActivity": {
