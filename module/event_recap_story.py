@@ -51,15 +51,43 @@ FIRST_CARD_POS = {
     "Global": (685, 223),
 }
 
+EVENT_RECAP_GRID_AREA = (575, 155, 1215, 655)
+GRID_COL_X = (685, 900, 1115)
+GRID_ROW_Y = (223, 405, 575)
+
 STAGE_LIST_COMPARE_AREA = (680, 160, 1210, 680)
 STAGE_ENTER_SEARCH_AREA = (1060, 145, 1200, 685)
+STAGE_LOCK_SEARCH_AREA = (1095, 150, 1165, 680)
+
+EVENT_SWITCH_CLICK_POS = (96, 215)
+# Bottom-left static event title logo (far from the tap ripple at (96, 215) and below speech bubbles).
+EVENT_SWITCH_DIFF_AREA = (175, 480, 485, 595)
 
 MAX_ARCHIVED_EVENTS = 100
 MAX_STAGE_LOOP_STEPS = 100
+MAX_LINKED_EVENT_SWITCHES = 20
+
+
+def _select_grid_card(self, card_index: int) -> tuple[int, int] | None:
+    """Resolve click coordinates for the card at `card_index`, scrolling only if beyond the top 3x3 grid."""
+    if card_index == 0:
+        return FIRST_CARD_POS[self.server]
+    row, col = divmod(card_index, len(GRID_COL_X))
+    if row < len(GRID_ROW_Y):
+        return (GRID_COL_X[col], GRID_ROW_Y[row])
+    extra_rows = row - (len(GRID_ROW_Y) - 1)
+    for _ in range(extra_rows):
+        if not self.flag_run:
+            return None
+        if not image.swipe_and_check_changed(
+            self, 900, 575, 900, 405, EVENT_RECAP_GRID_AREA, duration=0.4, post_sleep_time=0.6
+        ):
+            return None
+    return (GRID_COL_X[col], GRID_ROW_Y[-1])
 
 
 def implement(self) -> bool:
-    """Push unfinished archived event stories by filtering 'Unfinished' and clearing the first card."""
+    """Push unfinished archived event stories by filtering 'Unfinished' and clearing from the first card."""
     if self.server not in SUPPORTED_SERVERS:
         self.logger.warning(f"Event recap story is not supported on server: {self.server}")
         return True
@@ -69,7 +97,8 @@ def implement(self) -> bool:
     to_event_recap_story(self, skip_first_screenshot=True)
 
     cleared_count = 0
-    first_card_x, first_card_y = FIRST_CARD_POS[self.server]
+    skipped_count = 0
+    card_index = 0
 
     for _ in range(MAX_ARCHIVED_EVENTS):
         if not self.flag_run:
@@ -80,10 +109,21 @@ def implement(self) -> bool:
         ensure_unfinished_sort(self, direction="asc")
         if not self.flag_run:
             return False
+
+        card_pos = _select_grid_card(self, card_index)
+        if not self.flag_run:
+            return False
+        if card_pos is None:
+            self.logger.info(
+                f"Reached end of archived event grid (cleared_in_run={cleared_count}, skipped={skipped_count})."
+            )
+            return True
+
+        card_x, card_y = card_pos
         self.logger.info(
-            f"Entering first archived event card @ ({first_card_x}, {first_card_y}) [sort=asc]"
+            f"Entering archived event card #{card_index + 1} @ ({card_x}, {card_y}) [sort=asc]"
         )
-        status = clear_single_archived_event(self, first_card_x, first_card_y)
+        status = clear_single_archived_event(self, card_x, card_y)
 
         if not self.flag_run or status == "stopped":
             return False
@@ -94,7 +134,9 @@ def implement(self) -> bool:
 
         if status == "already_cleared":
             to_event_recap_story(self, skip_first_screenshot=True)
-            self.logger.info(f"All event recap stories cleared (cleared_in_run={cleared_count}).")
+            self.logger.info(
+                f"All event recap stories cleared (cleared_in_run={cleared_count}, skipped={skipped_count})."
+            )
             return True
 
         if status == "cleared":
@@ -103,11 +145,12 @@ def implement(self) -> bool:
             to_event_recap_story(self, skip_first_screenshot=True)
             continue
 
+        skipped_count += 1
+        card_index += 1
         self.logger.warning(
-            f"First archived event card could not be cleared (reason: {status}); stopping to avoid repeating it."
+            f"Archived event card #{card_index} could not be cleared (reason: {status}); skipping to next card."
         )
         to_event_recap_story(self, skip_first_screenshot=True)
-        return True
 
     self.logger.warning("Reached maximum archived event count limit; stopping.")
     return bool(self.flag_run)
@@ -253,18 +296,110 @@ def enter_archived_event_card(self, click_x: int, click_y: int, enter_timeout: i
         return "unsupported"
 
 
+def _has_locked_story_stage(self) -> bool:
+    """Return True if any locked stage padlock icon is visible in the archived story stage list."""
+    return bool(
+        image.get_image_all_appear_position(self, "event_recap_stage-locked", STAGE_LOCK_SEARCH_AREA, 0.8)
+    )
+
+
+def _has_switch_event_button(self) -> bool:
+    """Return True if the dual-event 'Event Switch' circular badge is present in the lobby."""
+    return bool(image.compare_image(self, "event_recap_switch-event"))
+
+
+def _switch_linked_event(self) -> bool:
+    """Click the dual-event switch badge and settle the linked sub-event lobby."""
+    self.logger.info(f"Switching linked archived sub-event @ {EVENT_SWITCH_CLICK_POS}.")
+    changed = image.click_and_wait_change(
+        self,
+        EVENT_SWITCH_CLICK_POS[0],
+        EVENT_SWITCH_CLICK_POS[1],
+        area=EVENT_SWITCH_DIFF_AREA,
+        max_checks=12,
+        diff_threshold=20.0,
+    )
+    if not self.flag_run or not changed:
+        return False
+    page = to_archived_event_lobby(self, skip_first_screenshot=True, enter_timeout=30)
+    if page != "activity_menu":
+        return False
+    image.wait_region_settle(
+        self,
+        STAGE_LIST_COMPARE_AREA,
+        max_checks=6,
+        stable_checks=2,
+        diff_threshold=1.0,
+    )
+    return bool(self.flag_run)
+
+
 def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
-    """Enter one archived event card and push all of its story stages."""
+    """Enter one archived event card and push all story stages, including linked dual-event sides."""
     page = enter_archived_event_card(self, click_x, click_y, enter_timeout=60)
     if page == "unsupported":
         return "unsupported"
 
+    any_progress = False
+    other_side_pending = False
+    last_side_progress = False
+    switches = 0
+
+    for _ in range(MAX_LINKED_EVENT_SWITCHES + 1):
+        side_status, side_progress = _clear_current_event_side(self)
+        if side_progress:
+            any_progress = True
+
+        if side_status in ("stopped", "inadequate_ap", "battle_failed", "unsupported", "stage_limit"):
+            return side_status
+
+        if side_status == "exited_to_recap":
+            return "cleared" if any_progress else "already_cleared"
+
+        if side_status == "locked":
+            if not _has_switch_event_button(self) or switches >= MAX_LINKED_EVENT_SWITCHES:
+                self.logger.warning("Archived event has remaining locked stages with no further switch available.")
+                return "blocked_by_locked_stage"
+            if switches > 0 and not side_progress and not last_side_progress:
+                self.logger.warning("Linked archived sub-events are both locked with no progress; stopping card.")
+                return "blocked_by_locked_stage"
+            other_side_pending = True
+            last_side_progress = side_progress
+            if not _switch_linked_event(self):
+                return "stopped" if not self.flag_run else "blocked_by_locked_stage"
+            switches += 1
+            continue
+
+        # Current side has zero remaining unlocked un-cleared stages and zero locked stages.
+        if other_side_pending:
+            if side_progress and _has_switch_event_button(self) and switches < MAX_LINKED_EVENT_SWITCHES:
+                other_side_pending = False
+                last_side_progress = True
+                if not _switch_linked_event(self):
+                    return "stopped" if not self.flag_run else "blocked_by_locked_stage"
+                switches += 1
+                continue
+            return "blocked_by_locked_stage"
+
+        return "cleared" if any_progress else "already_cleared"
+
+    return "blocked_by_locked_stage"
+
+
+def _clear_current_event_side(self) -> tuple[str, bool]:
+    """Push all unlocked story stages in the currently open archived event lobby.
+
+    Returns (status, made_progress), where status is one of:
+    'cleared', 'already_cleared', 'locked', 'exited_to_recap',
+    'stopped', 'inadequate_ap', 'battle_failed', 'unsupported', 'stage_limit'.
+    """
     ensure_archived_story_tab(self)
 
     cleared_stages: set[str] = set()
     attempted_stages: set[str] = set()
     scroll_index = 0
     awaiting_unlock = False
+    saw_locked = False
 
     def _select_next_stage() -> tuple[tuple[int, int] | None, str | None]:
         buttons = _find_visible_story_buttons(self)
@@ -279,7 +414,7 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
 
     for _ in range(MAX_STAGE_LOOP_STEPS):
         if not self.flag_run:
-            return "stopped"
+            return "stopped", bool(attempted_stages)
 
         if awaiting_unlock:
             # Wait for post-clear padlock-unlock / auto-scroll animation to reveal the next stage
@@ -294,7 +429,7 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
             )
             awaiting_unlock = False
             if not self.flag_run:
-                return "stopped"
+                return "stopped", bool(attempted_stages)
 
         buttons = _find_visible_story_buttons(self)
         if not buttons and not attempted_stages and scroll_index == 0:
@@ -309,11 +444,13 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
                 diff_threshold=0.5,
             )
             if not self.flag_run:
-                return "stopped"
+                return "stopped", False
             buttons = _find_visible_story_buttons(self)
             if not buttons:
+                if _has_locked_story_stage(self):
+                    return "locked", False
                 self.logger.warning("No standard story stage buttons found in archived event.")
-                return "unsupported"
+                return "unsupported", False
 
         target_button, target_stage_id = _select_next_stage()
 
@@ -321,31 +458,32 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
             bx, by = target_button
             modal = open_story_stage_modal(self, bx, by)
             if modal is None:
-                return "unsupported"
+                return "unsupported", bool(attempted_stages)
 
             if check_sweep_availability(self, modal) == "sss":
                 self.logger.info(f"Archived story stage {target_stage_id} already cleared.")
                 cleared_stages.add(target_stage_id)
                 page = to_archived_event_lobby(self, skip_first_screenshot=True)
                 if page == "event_recap_menu":
-                    return "cleared" if attempted_stages else "already_cleared"
+                    return "exited_to_recap", bool(attempted_stages)
                 if page == "unsupported":
-                    return "unsupported"
+                    return "unsupported", bool(attempted_stages)
                 continue
 
             self.logger.info(f"Starting archived story stage {target_stage_id}.")
             attempted_stages.add(target_stage_id)
+            saw_locked = False
             outcome = run_story_episode(self, modal)
             if outcome == "inadequate_ap":
-                return "inadequate_ap"
+                return "inadequate_ap", bool(attempted_stages)
             if outcome == "battle_failed":
-                return "battle_failed"
+                return "battle_failed", bool(attempted_stages)
 
             page = to_archived_event_lobby(self, skip_first_screenshot=True)
             if page == "event_recap_menu":
-                return "cleared"
+                return "exited_to_recap", True
             if page == "unsupported":
-                return "unsupported"
+                return "unsupported", True
             ensure_archived_story_tab(self)
             awaiting_unlock = True
             continue
@@ -353,20 +491,25 @@ def clear_single_archived_event(self, click_x: int, click_y: int) -> str:
         if not image.compare_image(self, "activity_menu"):
             page = to_archived_event_lobby(self, skip_first_screenshot=True, enter_timeout=30)
             if page == "event_recap_menu":
-                return "cleared" if attempted_stages else "already_cleared"
+                return "exited_to_recap", bool(attempted_stages)
             if page != "activity_menu":
-                return "unsupported"
+                return "unsupported", bool(attempted_stages)
             continue
+
+        if _has_locked_story_stage(self):
+            saw_locked = True
 
         if image.swipe_and_check_changed(
             self, 907, 560, 907, 220, STAGE_LIST_COMPARE_AREA, duration=0.4, post_sleep_time=0.8
         ):
             scroll_index += 1
         else:
-            return "cleared" if attempted_stages else "already_cleared"
+            if saw_locked or _has_locked_story_stage(self):
+                return "locked", bool(attempted_stages)
+            return ("cleared" if attempted_stages else "already_cleared"), bool(attempted_stages)
 
     self.logger.warning("Reached stage loop limit inside archived event.")
-    return "stage_limit"
+    return "stage_limit", bool(attempted_stages)
 
 
 def to_archived_event_lobby(

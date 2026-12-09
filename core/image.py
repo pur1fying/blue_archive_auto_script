@@ -387,3 +387,27 @@ def wait_region_settle(
             stable = 0
         prev = curr.copy()
     return False
+
+
+def click_and_wait_change(
+    self,
+    x: int,
+    y: int,
+    area: tuple[int, int, int, int] = (0, 0, 1280, 720),
+    duration: float = 0.0,
+    max_checks: int = 12,
+    retry_every: int = 4,
+    diff_threshold: float = 5.0,
+) -> bool:
+    """Click a control (retrying if input is dropped during fade-in) until the target region changes."""
+    before = screenshot_cut(self, area).copy()
+    for idx in range(max_checks):
+        if not self.flag_run:
+            return False
+        if idx == 0 or (retry_every > 0 and idx % retry_every == 0):
+            self.click(x, y, count=1, duration=duration)
+        self.update_screenshot_array()
+        after = screenshot_cut(self, area)
+        if color.calcTotalRGBMeanABSDiff(before, after) >= diff_threshold:
+            return True
+    return False

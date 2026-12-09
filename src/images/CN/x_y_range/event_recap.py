@@ -9,4 +9,6 @@ x_y_range = {
     'sort-asc': (1181, 94, 1227, 118),
     'sort-desc': (1181, 94, 1227, 118),
     'display-setting': (580, 68, 704, 100),
+    'stage-locked': (1113, 273, 1146, 311),
+    'switch-event': (72, 159, 120, 181),
 }

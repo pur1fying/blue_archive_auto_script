@@ -44,6 +44,7 @@ EXPECTED_TEMPLATE_KEYS = frozenset(
         "display-setting",
     }
 )
+CN_EXTRA_TEMPLATE_KEYS = frozenset({"stage-locked", "switch-event"})
 
 
 class EventRecapStoryTests(unittest.TestCase):
@@ -88,7 +89,12 @@ class EventRecapStoryTests(unittest.TestCase):
             xy_mod = importlib.import_module(f"src.images.{identifier}.x_y_range.event_recap")
             img_dir = REPO_ROOT / "src" / "images" / identifier / xy_mod.path
             self.assertEqual(xy_mod.prefix, "event_recap")
-            self.assertEqual(set(xy_mod.x_y_range.keys()), EXPECTED_TEMPLATE_KEYS)
+            expected_keys = (
+                EXPECTED_TEMPLATE_KEYS | CN_EXTRA_TEMPLATE_KEYS
+                if identifier == "CN"
+                else EXPECTED_TEMPLATE_KEYS
+            )
+            self.assertEqual(set(xy_mod.x_y_range.keys()), expected_keys)
             for key, (x1, y1, x2, y2) in xy_mod.x_y_range.items():
                 with self.subTest(identifier=identifier, template=key):
                     self.assertNotIn("_", key, "Template key must use hyphens, not underscores")
@@ -308,6 +314,24 @@ class EventRecapStoryTests(unittest.TestCase):
         )
         self.assertEqual(baas.update_screenshot_array.call_count, 2)
 
+        # click_and_wait_change returns True once screenshot region changes after click, else False.
+        baas_click = self._make_baas("CN")
+        click_steps = [0]
+
+        def change_on_second():
+            click_steps[0] += 1
+            if click_steps[0] >= 2:
+                baas_click.latest_img_array = np.full((720, 1280, 3), 40, dtype=np.uint8)
+
+        baas_click.update_screenshot_array = change_on_second
+        self.assertTrue(image.click_and_wait_change(baas_click, 96, 215, (40, 155, 360, 620), max_checks=5))
+        baas_click.click.assert_called_once_with(96, 215, count=1, duration=0.0)
+        self.assertEqual(click_steps[0], 2)
+
+        baas_stuck = self._make_baas("CN")
+        self.assertFalse(image.click_and_wait_change(baas_stuck, 96, 215, (40, 155, 360, 620), max_checks=3))
+        self.assertEqual(baas_stuck.update_screenshot_array.call_count, 3)
+
     def test_initial_padlock_unlock_waits_with_wait_region_settle(self):
         baas = self._make_baas("CN")
         button_calls = [0]
@@ -324,6 +348,7 @@ class EventRecapStoryTests(unittest.TestCase):
             patch.object(event_recap_story, "enter_archived_event_card", return_value="activity_menu"),
             patch.object(event_recap_story, "ensure_archived_story_tab"),
             patch.object(event_recap_story, "_find_visible_story_buttons", side_effect=fake_find_buttons),
+            patch.object(event_recap_story, "_has_locked_story_stage", return_value=False),
             patch.object(image, "wait_region_settle", side_effect=fake_wait_settle) as mock_settle,
             patch.object(event_recap_story, "_is_stage_row_three_star", return_value=True),
             patch.object(image, "compare_image", return_value=True),
@@ -333,6 +358,74 @@ class EventRecapStoryTests(unittest.TestCase):
 
         self.assertEqual(status, "already_cleared")
         mock_settle.assert_called_once()
+
+    def test_locked_stage_without_switch_returns_blocked_not_already_cleared(self):
+        baas = self._make_baas("CN")
+        with (
+            patch.object(event_recap_story, "enter_archived_event_card", return_value="activity_menu"),
+            patch.object(event_recap_story, "ensure_archived_story_tab"),
+            patch.object(event_recap_story, "_find_visible_story_buttons", return_value=[(1094, 170)]),
+            patch.object(event_recap_story, "_is_stage_row_three_star", return_value=True),
+            patch.object(event_recap_story, "_has_locked_story_stage", return_value=True),
+            patch.object(event_recap_story, "_has_switch_event_button", return_value=False),
+            patch.object(image, "compare_image", return_value=True),
+            patch.object(image, "swipe_and_check_changed", return_value=False),
+        ):
+            status = event_recap_story.clear_single_archived_event(baas, 685, 223)
+
+        self.assertEqual(status, "blocked_by_locked_stage")
+
+    def test_linked_event_switch_ping_pong_clears_both_sides(self):
+        baas = self._make_baas("CN")
+        # Pass 1 (Side A): Stage 01 3-star, Stage 02 locked -> ("locked", False)
+        # Pass 2 (Side B): Clears Wakamo stages -> ("cleared", True)
+        # Pass 3 (Side A): Clears newly unlocked Stage 02 -> ("cleared", True)
+        side_outcomes = [("locked", False), ("cleared", True), ("cleared", True)]
+        with (
+            patch.object(event_recap_story, "enter_archived_event_card", return_value="activity_menu"),
+            patch.object(event_recap_story, "_clear_current_event_side", side_effect=side_outcomes) as mock_side,
+            patch.object(event_recap_story, "_has_switch_event_button", return_value=True),
+            patch.object(event_recap_story, "_switch_linked_event", return_value=True) as mock_switch,
+        ):
+            status = event_recap_story.clear_single_archived_event(baas, 685, 223)
+
+        self.assertEqual(status, "cleared")
+        self.assertEqual(mock_side.call_count, 3)
+        self.assertEqual(mock_switch.call_count, 2)
+
+    def test_linked_event_both_sides_locked_breaks_without_loop(self):
+        baas = self._make_baas("CN")
+        side_outcomes = [("locked", False), ("locked", False)]
+        with (
+            patch.object(event_recap_story, "enter_archived_event_card", return_value="activity_menu"),
+            patch.object(event_recap_story, "_clear_current_event_side", side_effect=side_outcomes),
+            patch.object(event_recap_story, "_has_switch_event_button", return_value=True),
+            patch.object(event_recap_story, "_switch_linked_event", return_value=True) as mock_switch,
+        ):
+            status = event_recap_story.clear_single_archived_event(baas, 685, 223)
+
+        self.assertEqual(status, "blocked_by_locked_stage")
+        self.assertEqual(mock_switch.call_count, 1)
+
+    def test_implement_skips_blocked_card_and_continues_to_next_card(self):
+        baas = self._make_baas("CN")
+        # Card #1 blocked -> skip to Card #2 (clears, next unfinished shifts into Card #2) -> Card #2 already_cleared -> stop.
+        statuses = ["blocked_by_locked_stage", "cleared", "already_cleared"]
+        with (
+            patch.object(event_recap_story, "to_event_recap_story"),
+            patch.object(event_recap_story, "ensure_unfinished_sort"),
+            patch.object(event_recap_story, "clear_single_archived_event", side_effect=statuses) as mock_clear,
+        ):
+            self.assertTrue(event_recap_story.implement(baas))
+
+        self.assertEqual(
+            mock_clear.call_args_list,
+            [
+                call(baas, 685, 223),
+                call(baas, 900, 223),
+                call(baas, 900, 223),
+            ],
+        )
 
     def test_cooperative_stop_returns_false(self):
         baas = self._make_baas("CN")
