@@ -4,7 +4,7 @@ x_y_range = {
     "select-drill-menu": (97, 6, 312, 61),
 
     # "Assault-fighting": (),
-    "Assault-open": (96, 162, 171, 181),
+    "Assault-open": (73, 234, 150, 257),
     "Assault-lock": (118, 235, 253, 282),
     "Assault-next": (91, 162, 171, 181),
 
@@ -15,7 +15,7 @@ x_y_range = {
 
     "Shooting-fighting": (1020, 125, 1100, 149),
     "Shooting-open": (1021, 162, 1098, 185),
-    "Shooting-lock": (1046, 217, 1180, 261),
+    "Shooting-lock": (1046, 238, 1180, 282),
     "Shooting-next": (1017, 162, 1098, 186),
 
     "Season-Record": (30, 581, 179, 606),
