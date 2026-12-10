@@ -25,6 +25,7 @@ HOST_ACTIONS = {
 TASKS = {'normal': 'explore_normal_task', 'hard': 'explore_hard_task', 'story': 'main_story',
          'activity_mission': 'explore_activity_mission', 'activity_story': 'explore_activity_story',
          'activity_challenge': 'explore_activity_challenge'}
+AUTO_PUSH_STAGE_KEYS = {'normal': 'normal_stages', 'hard': 'hard_stages'}
 
 
 class ConfigOverlay:
@@ -70,11 +71,13 @@ def configuration_overlay(baas, overrides):
         baas.config_set, baas.config = original_set, original_config
 
 
-def validate_auto_settings(settings):
-    for key, hard in (('normal_stages', False), ('hard_stages', True)):
-        entries = settings[key].split(',')
-        require(0 < len(entries) <= 100 and all(re.fullmatch(r'\s*\d{1,2}(?:-' + ('[1-3]' if hard else '[1-5A]') + r')?\s*', item)
-                                                  for item in entries),
+def validate_auto_settings(settings, action):
+    stage_key = AUTO_PUSH_STAGE_KEYS.get(action)
+    if stage_key is not None:
+        entries = settings[stage_key].split(',')
+        suffix = '[1-3]' if action == 'hard' else '[1-5A]'
+        mission = re.compile(r'\s*\d{1,2}(?:-' + suffix + r')?\s*')
+        require(0 < len(entries) <= 100 and all(mission.fullmatch(item) for item in entries),
                 'INVALID_MISSIONS', 'Use comma-separated chapters or missions, such as 12,13-1,13-2.')
     story = settings['story_episodes'].strip()
     require(not story or all(re.fullmatch(r'[1-9]\d?', item.strip()) for item in story.split(',')),
@@ -100,7 +103,7 @@ def _activity_supported(baas, action):
 
 
 def run_auto_push(baas, action, settings):
-    validate_auto_settings(settings)
+    validate_auto_settings(settings, action)
     overrides = {'explore_normal_task_list': settings['normal_stages'],
                  'explore_hard_task_list': settings['hard_stages'],
                  'main_story_regions': settings['story_episodes'],

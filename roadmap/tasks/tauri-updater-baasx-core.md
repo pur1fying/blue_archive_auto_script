@@ -1,0 +1,36 @@
+---
+id: tauri-updater-baasx-core
+title: Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线
+lane: "tauri 更新器 & 文档站"
+repo: baas-tauri
+branch: dev
+owner: Kiramei
+phase: STAGE 1 · 底层核心
+status: done
+priority: P0
+ready: false
+deps:
+  - "[[py-headless-service-transport]]"
+updated: 2026-12-10
+tags:
+  - baas-roadmap
+  - p0
+---
+
+# Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线
+
+## 当前上下文与卡点
+
+- **代码现状**：`baas-tauri` `dev` @ `246f802` / `upstream/main` @ `4894563`（`0e9249e` #173 `backend_source.rs`、`590c7b5` #179、`a0ea8c0` #180、`efeac45` #186 `baasx-cli 0.1.8`、`ead6a75` #176 QQ 通知、`4f9b6c1` #151 macOS DMG、`e9e81b1` #120 旧版迁移）。
+- **核心目录**：`crates/baas-updater/`、`crates/baasx-runtime/`、`baasx/`。
+
+## 子任务清单
+
+- [x] `crates/baas-updater` 统一桌面脚本检查与安装来源（`backend_source.rs`）、镜像失败分类与更新前托管进程退出校验
+- [x] `baasx-cli` 0.1.8 npm 发布、交互工作台会话与自更新链路
+- [x] Windows Portable / macOS DMG / Linux AppImage / Docker WebUI ARM64 与 CNB QQ 发版通知
+
+## 关联节点
+
+- **上游依赖**：[[py-headless-service-transport]]
+- **解锁下游**：[[tauri-updater-cpp-dual-sha]]

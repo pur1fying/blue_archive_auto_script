@@ -105,7 +105,7 @@ def get_drill_fighting_state(self):
 def to_drill(self, drill_name):
     position = {
         "CN": {
-            "Assault": (182, 363),
+            "Assault": (166, 440),
             "Defense": (716, 396),
             "Shooting": (1113, 343),
         },

@@ -649,7 +649,7 @@ STATIC_DEFAULT_CONFIG = '''
         "JP": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     },
     "max_region": {
-        "CN": 28,
+        "CN": 29,
         "Global": 28,
         "JP": 30
     },
@@ -3585,7 +3585,7 @@ STATIC_DEFAULT_CONFIG = '''
     },
     "current_game_activity": {
         "CN": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics",
-        "Global": "PandemicHazardAMiraclePancake",
+        "Global": "DiveIntoOcean",
         "JP": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics"
     },
     "dailyGameActivity": {
