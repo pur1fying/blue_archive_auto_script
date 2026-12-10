@@ -24,7 +24,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- **代码现状（Windows `pur1fy_dev` @ `1a669db`）**：在 `59e46e7`..`7979c4a` 首批 12 份中英文档基础上，已提交 `1269e6e`（术语与四通道）、`afb3959`（`roadmap/` 规则与 `backend-repo-conventions.mdx`/`development.mdx`）、`5d09add`（严禁跨服复制模板红线 `auto-fight-dev.mdx`/`backend-development.mdx`）及 `1a669db`（`ScreenshotFrame`/`FramePool`、Slim ORT 体积汇总与普适效率门禁 `cpp-architecture.mdx`/`performance.mdx`），并通过 `npm.cmd run build:next`（220 静态页）验证。
+- **代码现状（Windows `pur1fy_dev` @ `1a669db`；纯文档 PR 分支 `codex/docs-reference-sync` @ `1b60757`）**：在 `59e46e7`..`7979c4a` 首批 12 份中英文档基础上，已提交 `1269e6e`（术语与四通道）、`afb3959`（`roadmap/` 规则与 `backend-repo-conventions.mdx`/`development.mdx`）、`5d09add`（严禁跨服复制模板红线 `auto-fight-dev.mdx`/`backend-development.mdx`）及 `1a669db`（`ScreenshotFrame`/`FramePool`、Slim ORT 体积汇总与普适效率门禁 `cpp-architecture.mdx`/`performance.mdx`），并已基于最新 `upstream/dev`（`246f802`）创建干净的纯文档 PR 分支 `codex/docs-reference-sync`（12 commits、18 个 `docs/` 文件、不含 `AGENTS.md` 或前端代码）且通过 `npm.cmd run build:next`（220 静态页）验证，待推送 fork 并提 PR 至 `Kiramei/baas-tauri:dev`。
 - **剩余缺口**：`dev` 上 `docs/content/docs/zh/reference/updater-internals.mdx` 尚未记录 `environment/baas_cpp` / 双 SHA / `bin-android`；且 `blue_archive_auto_script/docs/develop_doc/script/` 仍遗留 14 篇旧版 `auto_fight_*.md` 及 `baas_yolo_detection.md` 待依据当前 `BAAS_Cpp` 权威源码重写迁移至 `baas.wiki`。
 
 ## 子任务清单
