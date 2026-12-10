@@ -3,15 +3,15 @@ id: go-baas-openapi-persistence
 title: GO_BAAS 版本化 OpenAPI 契约与无损轴仓库持久化（草稿/发布版本/导入导出）
 lane: GO BAAS 服务端
 repo: GO_BAAS
-branch: 待检出确认
+branch: feat/autofight-hub-v1
 owner: pur1fy
 phase: STAGE 4 · V2 演进
-status: todo
+status: in_progress
 priority: P1
 ready: false
 deps:
   - "[[cpp-single-binary-slim-ort]]"
-updated: 2026-12-10
+updated: 2026-12-11
 tags:
   - baas-roadmap
   - p1
@@ -21,14 +21,14 @@ tags:
 
 ## 当前上下文与卡点
 
-- **本机状态**：当前 macOS 本机未检出（依据 `blue_archive_auto_script/AGENTS.md` §9 与 `BAAS_Cpp/AGENTS.md` §1.4 & §6 跨仓约定建档）。
-- **架构边界**：远端既有早期草图中的 MySQL 表、邮件代码与包结构不是已批准架构约束；新设计以 CVAT（项目层级/REST/OpenAPI/账号/异步导入导出）与 Activepieces/Windmill（可变草稿 vs 不可变发布版本）为参考，强制保持原始轴 JSON 字节无损，且不接管轴 Schema 或校验语义权威。
+- **已有进展（Windows `GO_BAAS` `feat/autofight-hub-v1` @ `8ad251c`..`b8bf34f`，2026-12-05）**：已在本地重写并落地 v1 Hub 服务端——含 `openapi/v1/openapi.yaml`（1241 行，含 `battle_type` 筛选与 `PUT /api/v1/projects/{projectId}/draft` 别名）、`internal/auth`（账号/PAT 认证）、`internal/projects`（无损原始 UTF-8 字节 + SHA-256）、`internal/storage/{memory,mysql}` + `migrations/0001_init_hub.{up,down}.sql`、`internal/hub`、`internal/api`（含 470 行 E2E 测试）以及 `deploy/` 无密钥 Debian 13 amd64 Docker/systemd/Nginx 部署套件。
+- **剩余收尾**：从 `openapi/v1/openapi.yaml` 生成版本化前端 API 类型供 `baas-tauri`（BAAS Raid）消费，并将 `feat/autofight-hub-v1` 合流 `main` 完成线上验证。
 
 ## 子任务清单
 
-- [ ] 设计并冻结版本化 OpenAPI 规范（个人命名空间首期 + 预留组织扩展，区分草稿、不可变发布版本、导出任务与运行实例）
-- [ ] 实现无损原始轴 JSON 字节存储、项目层级、账号认证与异步导入/导出作业（参考 CVAT / Activepieces 设计边界）
-- [ ] 生成版本化前端 API 类型供 `baas-tauri` (BAAS Raid) 消费
+- [x] 设计并冻结版本化 `openapi/v1/openapi.yaml`（个人命名空间首期 + 预留组织扩展，区分草稿、不可变发布版本与公开 Hub，`8ad251c`、`d7c889e`、`ce8cb66`）
+- [x] 实现无损原始轴 JSON 字节存储、项目层级、账号/PAT 认证、MySQL/Memory 仓储与 Debian 13 Docker/systemd/Nginx 部署套件（`8ad251c`、`b8bf34f`）
+- [ ] 生成版本化前端 API 类型供 `baas-tauri` (BAAS Raid) 消费并将 `feat/autofight-hub-v1` 合流 `main`
 
 ## 关联节点
 

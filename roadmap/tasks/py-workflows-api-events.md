@@ -1,36 +1,36 @@
 ---
 id: py-workflows-api-events
-title: 本地轴仓库 HTTP API (/api/v1/workflows/local) 与 Contract A auto_fight_event 推送
+title: 本地轴仓库 Trigger 通道 CRUD 存储与 Contract A auto_fight_event 推送
 lane: BAAS Python 后端
 repo: blue_archive_auto_script
-branch: master（待建特性分支）
+branch: total-assault-auto-fight
 owner: pur1fy
 phase: STAGE 2 · 模块实现与端侧适配
-status: todo
+status: in_progress
 priority: P0
 ready: true
 deps:
   - "[[py-headless-service-transport]]"
   - "[[cpp-arch-workflow-core]]"
-updated: 2026-12-10
+updated: 2026-12-11
 tags:
   - baas-roadmap
   - p0
 ---
 
-# 本地轴仓库 HTTP API (/api/v1/workflows/local) 与 Contract A auto_fight_event 推送
+# 本地轴仓库 Trigger 通道 CRUD 存储与 Contract A auto_fight_event 推送
 
 ## 当前上下文与卡点
 
-- **P0 核心缺口（当前立即可推进）**：经核遍 `blue_archive_auto_script` 全部分支、worktree 与 stash，`service/api/` 目前仅含 `{http,commands,security,state,ws_*}.py`，**尚无 `workflows.py`**；`service/channels/provider.py` 与 `service/conf/manager.py` 均无 `auto_fight_event` 推送与 `"workflows"` 配置分类。
-- **强跨仓需求**：`baas-tauri` `origin/pur1fy_dev`（`f23a43c`/`11341a3`）的 AutoFight 工作台与 `origin/feat/autofight-updater-and-runner`（`b49d715` `bootstrap.py`）的 Android overlay 已按此契约编写，急需 Python 后端落地。
-- **就绪说明**：Contract A NDJSON 协议规范已在 `BAAS_Cpp` `pur1fy_dev` (`1533f32`，见 [[cpp-contract-a-check-cli]]) 定型实现，本节点无需等待 C++ 发版即可立即开工。
+- **架构对齐与已落地进度（`total-assault-auto-fight` @ `342626c7f`，2026-12-06）**：依据 `backend-service.mdx` 四通道红线（`0f0526068`），本地轴库 CRUD **不另起旁路 REST 路由**，已统一走 `Trigger` 通道实现：`service/workflows/store.py`（423 行，无损原始 JSON、路径穿越防护、`expected_revision` 冲突检测）、`service/api/commands.py`（`list/get/save/delete_local_workflow`）、`service/conf/{manager,paths}.py`（保留 `"workflows"` 目录）、`service/runtime.py` 及 `tests/service/test_local_workflows.py`（276 行单测），前端 `baas-tauri@4ff82ed` 已同步迁移对接。
+- **剩余缺口**：`service/channels/provider.py` 尚待补齐 Contract A `auto_fight_event` 推送转发与广播单测，并确认与 Android 14 文件 overlay 兼容后合流 `master`。
+- **就绪说明**：上游依赖均已 `done`，Contract A NDJSON 协议规范已在 `BAAS_Cpp` `pur1fy_dev`（`1533f32`，见 [[cpp-contract-a-check-cli]]）定型，可直接完成收尾。
 
 ## 子任务清单
 
-- [ ] 实现 `service/api/workflows.py`（`workflows_router` 挂载 `/api/v1/workflows/local` CRUD、无损原始 JSON 读写、路径穿越防护、`expected_revision` HTTP 409 并发冲突检测）并在 `service/app.py` 注册
-- [ ] 在 `service/conf/manager.py` 支持 `"workflows"` 目录监听/快照分类，在 `service/channels/provider.py` 转发 Contract A `auto_fight_event` WS 帧（保持 Android 14 文件 overlay 协议兼容）
-- [ ] 补齐 `tests/service/` 单元测试覆盖本地轴 CRUD、409 冲突与事件广播
+- [x] 实现 Trigger 通道本地轴库 CRUD 存储（`service/workflows/store.py` + `service/api/commands.py` 4 命令、无损原始 JSON、路径穿越防护、`expected_revision` 冲突检测及 `service/conf/{manager,paths}.py` 保留 `"workflows"` 目录，`342626c7f`）
+- [x] 补齐 `tests/service/test_local_workflows.py`（276 行）单元测试覆盖本地轴 CRUD 与并发冲突检测（`342626c7f`）
+- [ ] 在 `service/channels/provider.py` 转发 Contract A `auto_fight_event` 推送帧（保持 Android 14 文件 overlay 协议兼容），补齐事件广播单测并合流 `master`
 
 ## 关联节点
 

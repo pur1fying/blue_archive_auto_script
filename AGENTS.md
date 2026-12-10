@@ -27,6 +27,7 @@
 | `plugin-api.mdx` / `plugin-v1-spec.mdx` | Plugin API v1 清单（`plugin.json`）、存储（`plugins.json`）、5 内置插件与配额 |
 | `updater-internals.mdx` / `commit-history-manifest.mdx` | 更新器、`stable`/`dev` 频道隔离、Android 14 文件 `service/` overlay 与历史清单 |
 | `development.mdx` | `baas-tauri` 文档站维护、构建与中英文同步 |
+| 本仓 `roadmap/README.md` | 跨仓 Obsidian 研发路线图（`roadmap/`，基准 `5158a79ad`）目录结构、DAG/`ready` 公式与 5 步原子同步协议 |
 
 ---
 
@@ -37,6 +38,7 @@
 3. **配置同步链**：修改 `core/config/default_config.py` 后**必须运行 `develop_tools/generate_dataclass_code.py`** 同步 `generated_user_config.py` / `generated_static_config.py`，并保持与 `baas-tauri` `sync` JSON-Pointer 兼容；前端控件或文档同步记录到 `Kiramei/baas-tauri` Issue/PR。
 4. **Android `service/` Overlay**：`baas-tauri` Android `bootstrap.py` 通过 `BAAS_SERVICE_OVERLAY_ROOT` 在 `sys.path` 前部覆写 14 个 `service/` 传输/配置/更新文件（含 `service/app.py`、`service/conf/manager.py`、`service/update/setup_schema.py`）；修改前须核对协议兼容，排障核对 APK 版本与模块 `__file__`。
 5. **编码、换行与英文注释**：统一 UTF-8，编辑既有文件**严格保留 LF/CRLF**；新增/修改的 Python 代码**注释与文档字符串统一使用英文**（仅游戏内真实 OCR 关键词字面量保留原语种），保持实现精简、不留死代码。
+6. **跨仓路线图（`roadmap/`）强制同步**：本仓 `master` 分支的 `roadmap/`（基准 `5158a79ad`）是 BAAS 全生态唯一研发路线图 Vault（禁止在其他仓库复制副本）。**每次处理问题、修复 Bug、推进里程碑或新增功能后，必须在同一任务收尾前按 `roadmap/README.md` §4–§5 原子完成 5 步同步**：更新/新增 `tasks/<id>.md`（勾选子任务、更新 `status`/`owner`/`branch`/`updated` 及真实 commit/PR/验收证据）→ 按机械公式重算受影响节点 `ready` 并校验无环/单调阶段 DAG → 同步 `02-开发看板.md` → 同步 `01-节点推进图.canvas`（节点正文、状态色、出边色及新增时的零重叠重排）→ 同步 `00-总览看板.md` 与 `03-进度总表.md`（`roadmap/` 下文本统一 UTF-8 + LF）。多 worktree 环境下先用 `git worktree list` 定位挂载 `master` 的单一 worktree 统一修改 `roadmap/`，避免跨分支冲突；本机白名单 `.git/info/exclude` 须放行 `!roadmap`，`roadmap/.gitignore` 为子目录内 Vault 瞬态隔离特例，仍严禁创建或提交仓库根 `.gitignore`；纯只读问答不触碰 `roadmap/`。
 
 ---
 

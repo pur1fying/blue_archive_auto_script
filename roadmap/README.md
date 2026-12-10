@@ -2,10 +2,13 @@
 
 本目录（`roadmap/`）是 BAAS 多仓库体系（`BAAS_Cpp`、`blue_archive_auto_script`、`baas-tauri`、`GO_BAAS`、`baas-auto-fight-webui`、`BlueArchive-YOLO-CharacterDetection-dataset`）的统一研发进度与依赖路线图 Vault，以 `tasks/` 下的原子任务卡片作为**单一事实源（Single Source of Truth）**，并派生出 Canvas 依赖图、Kanban 看板、Obsidian Bases 动态表与静态 Markdown 总表。
 
-## 1. 在 macOS Obsidian 中打开
+## 1. 在 Obsidian 中打开（macOS / Windows）
 
 1. 启动 Obsidian，点击 **Open folder as vault（打开本地文件夹作为仓库）**。
-2. 选择本仓库内的 `roadmap/` 目录：`/Users/pur1fy/Desktop/github/blue_archive_auto_script/roadmap`。
+2. 选择挂载 `blue_archive_auto_script` **`master` 分支**的 worktree 下的 `roadmap/` 目录：
+   - macOS：`/Users/pur1fy/Desktop/github/blue_archive_auto_script/roadmap`
+   - Windows：`D:\github\blue_archive_auto_script-total-assault\roadmap`（或主工作区切回 `master` 后的 `D:\github\blue_archive_auto_script\roadmap`）
+   - 多 worktree 环境下固定只在一个挂载 `master` 的目录打开与提交 `roadmap/`，避免多分支并行修改看板冲突。
 3. 打开首页 [[00-总览看板]] 开始浏览。
 
 ### 插件配置建议
@@ -34,7 +37,8 @@
 ## 3. Git 同步策略与仓库红线
 
 - **严格遵守仓库根红线（`AGENTS.md` §3）**：**严禁创建或提交仓库根目录 `.gitignore`**（个人本地忽略项仅写入 `.git/info/exclude`）。
-- **`roadmap/` 为 Git 追踪目录**：`.git/info/exclude` 不屏蔽 `roadmap/`，所有团队成员可通过正常 Git 流程同步路线图演进。
+- **`roadmap/` 为 Git 追踪目录**：本地若使用 `/*` 白名单式 `.git/info/exclude`，必须追加 `!roadmap`（不要屏蔽 `roadmap/`），确保新增任务卡不会被隐藏，所有团队成员可通过正常 Git 流程同步路线图演进。
+- **单一分支维护**：多 worktree 环境下先运行 `git worktree list` 定位挂载 `master` 的 worktree 统一更新 `roadmap/`，禁止在其他仓库复制 `roadmap/` 副本。
 - **本机瞬态状态隔离**：通过 `roadmap/.gitignore` 隔离 `.DS_Store`、`.obsidian/workspace.json`、`.obsidian/workspace-mobile.json`、`.obsidian/cache`、`.obsidian/plugins/`、`.obsidian/community-plugins.json`、`.trash/`，避免个人窗口布局与插件二进制污染提交历史。
 - **编码与换行**：`roadmap/` 下全部文本文件统一使用 **UTF-8 + LF (`\n`)**。
 
@@ -50,7 +54,7 @@
 
 ## 5. AI 增量同步维护协议（强制规范）
 
-当用户在对话中发出任意进度更新指令（例如：「我完成了 xxx」「推进了 xxx」「把 xxx 分配给 yyy」「新增了 xxx 节点，同步更新 `roadmap/`」）时，**AI Agent 必须在同一次变更中原子完成以下全部 5 步同步**，绝不允许只改任务单页而使看板、推进图或总表出现漂移：
+**触发时机（主动强制）**：凡是在 BAAS 任一仓库（`blue_archive_auto_script`、`BAAS_Cpp`、`baas-tauri`、`GO_BAAS` 等）**处理问题、修复 Bug、推进已有节点或添加新功能**时，以及用户在对话中显式发出进度同步指令（例如：「我完成了 xxx」「推进了 xxx」「把 xxx 分配给 yyy」「新增了 xxx 节点，同步更新 `roadmap/`」）时，**AI Agent 必须在同一次任务收尾前定位 `blue_archive_auto_script` 挂载 `master` 的 worktree，原子完成以下全部 5 步同步**，绝不允许只改任务单页而使看板、推进图或总表出现漂移（纯只读排查或概念问答不触碰 `roadmap/`）：
 
 1. **更新原子任务卡（`tasks/` 对应文件，如 [[py-workflows-api-events]]）**：
    - 勾选或增改 `## 子任务清单` 的 `- [x]` / `- [ ]`；

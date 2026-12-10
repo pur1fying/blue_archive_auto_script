@@ -3,7 +3,7 @@ id: yolo-character-detection-dataset
 title: YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集
 lane: "AI 模型与数据（YOLO / OCR）"
 repo: BlueArchive-YOLO-CharacterDetection-dataset
-branch: 待检出确认
+branch: main
 owner: pur1fy
 phase: STAGE 1 · 底层核心
 status: todo
@@ -20,7 +20,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- **本机状态**：当前 macOS 本机未检出（依据 `AGENTS.md` 跨仓约定及 `BAAS_Cpp/resources.lock.json` 建档）。
+- **仓库现状**：Windows 本机已检出 `D:\github\BlueArchive-YOLO-CharacterDetection-dataset`（`main` @ `973ce33`，含 `labels.yaml` 与 Hugging Face 元数据，macOS 端暂未检出）。
 - **边界说明（仅 YOLO，不建 OCR 数据集）**：本数据集仓及本节点**仅面向 YOLO 角色/Boss 目标检测**；**OCR 暂时不需要构建训练数据集**（OCR 直接基于 PaddleOCR 官方预训练模型升级与推理链路优化推进，详见 [[ai-ocr-upgrade-fast-path]]）。
 - **上游依赖链与现状**：当前 `BAAS_Cpp/resources.lock.json` 锁定 `pur1fying/BAAS_resource` `yolo_models-v1.0.0`（`best.onnx` / `best_fp16.onnx` / `data.yaml`），`apps/BAAS/resource/image/shared/image_info/skill_active.json` 仅含 26 名共享学生模板；构建期由 `tools/auto_fight_workflow/generate_resources.py` 按 `BAAS_Yolo_v8::_init_yaml()` 同款行序解析 `data.yaml` 嵌入类别元数据。
 - **治理目标**：
