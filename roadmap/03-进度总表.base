@@ -1,0 +1,114 @@
+filters:
+  and:
+    - file.inFolder("tasks")
+properties:
+  file.name:
+    displayName: 节点 ID
+  title:
+    displayName: 标题
+  lane:
+    displayName: 泳道
+  repo:
+    displayName: 仓库
+  branch:
+    displayName: 分支
+  owner:
+    displayName: 责任人
+  phase:
+    displayName: 阶段
+  status:
+    displayName: 状态
+  priority:
+    displayName: 优先级
+  ready:
+    displayName: 已就绪
+  updated:
+    displayName: 更新日期
+views:
+  - type: table
+    name: 全部节点
+    order:
+      - file.name
+      - title
+      - lane
+      - repo
+      - branch
+      - owner
+      - phase
+      - status
+      - priority
+      - ready
+      - updated
+    sort:
+      - property: phase
+        direction: ASC
+      - property: priority
+        direction: ASC
+      - property: lane
+        direction: ASC
+  - type: table
+    name: ⚡ 当前可推进
+    filters:
+      or:
+        - status == "in_progress"
+        - and:
+            - status == "todo"
+            - ready == true
+    order:
+      - file.name
+      - priority
+      - status
+      - owner
+      - lane
+      - title
+      - repo
+      - branch
+      - ready
+    sort:
+      - property: priority
+        direction: ASC
+      - property: status
+        direction: ASC
+      - property: phase
+        direction: ASC
+  - type: table
+    name: P0 关键路径
+    filters:
+      and:
+        - priority == "P0"
+    order:
+      - file.name
+      - phase
+      - status
+      - ready
+      - owner
+      - lane
+      - title
+      - repo
+      - branch
+    sort:
+      - property: phase
+        direction: ASC
+      - property: status
+        direction: ASC
+  - type: table
+    name: 👤 按责任人
+    groupBy:
+      property: owner
+      direction: ASC
+    order:
+      - owner
+      - status
+      - priority
+      - lane
+      - title
+      - branch
+      - ready
+      - file.name
+    sort:
+      - property: owner
+        direction: ASC
+      - property: priority
+        direction: ASC
+      - property: phase
+        direction: ASC
