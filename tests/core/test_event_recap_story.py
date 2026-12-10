@@ -42,9 +42,10 @@ EXPECTED_TEMPLATE_KEYS = frozenset(
         "sort-asc",
         "sort-desc",
         "display-setting",
+        "stage-locked",
+        "switch-event",
     }
 )
-CN_EXTRA_TEMPLATE_KEYS = frozenset({"stage-locked", "switch-event"})
 
 
 class EventRecapStoryTests(unittest.TestCase):
@@ -89,12 +90,7 @@ class EventRecapStoryTests(unittest.TestCase):
             xy_mod = importlib.import_module(f"src.images.{identifier}.x_y_range.event_recap")
             img_dir = REPO_ROOT / "src" / "images" / identifier / xy_mod.path
             self.assertEqual(xy_mod.prefix, "event_recap")
-            expected_keys = (
-                EXPECTED_TEMPLATE_KEYS | CN_EXTRA_TEMPLATE_KEYS
-                if identifier == "CN"
-                else EXPECTED_TEMPLATE_KEYS
-            )
-            self.assertEqual(set(xy_mod.x_y_range.keys()), expected_keys)
+            self.assertEqual(set(xy_mod.x_y_range.keys()), EXPECTED_TEMPLATE_KEYS)
             for key, (x1, y1, x2, y2) in xy_mod.x_y_range.items():
                 with self.subTest(identifier=identifier, template=key):
                     self.assertNotIn("_", key, "Template key must use hyphens, not underscores")
