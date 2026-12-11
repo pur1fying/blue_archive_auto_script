@@ -35,4 +35,4 @@ tags:
 ## 关联节点
 
 - **上游依赖**：无（根节点）
-- **解锁下游**：[[cpp-contract-a-check-cli]]、[[cpp-authoring-wasm-mcp]]、[[cpp-ocr-server-frozen-boundary]]、[[cpp-simd-hotpath-production]]、[[py-workflows-api-events]]、[[ai-yolo-train-rect-input]]、[[ai-ocr-upgrade-fast-path]]
+- **解锁下游**：[[cpp-contract-a-check-cli]]、[[cpp-authoring-wasm-mcp]]、[[cpp-ocr-server-frozen-boundary]]、[[cpp-simd-hotpath-production]]、[[py-workflows-api-events]]、[[ai-yolo-train-rect-input]]、[[ai-ocr-upgrade-fast-path]]、[[ai-ort-inference-runtime-opt]]
