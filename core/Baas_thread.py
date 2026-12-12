@@ -72,7 +72,8 @@ func_dict = {
 
 class Baas_thread:
 
-    def __init__(self, config, logger_signal=None, button_signal=None, update_signal=None, exit_signal=None):
+    def __init__(self, config, logger_signal=None, button_signal=None, update_signal=None, exit_signal=None,
+                 jsonify=False):
         self.project_dir = os.path.abspath(os.path.dirname(__file__))
         self.project_dir = os.path.dirname(self.project_dir)
         self.u2_client = None
@@ -101,7 +102,7 @@ class Baas_thread:
         self.task_finish_to_main_page = False
         self.static_config = ConfigSet.static_config
         self.ocr = None
-        self.logger = utils.Logger(logger_signal)
+        self.logger = utils.Logger(logger_signal, jsonify=jsonify)
         self.last_refresh_u2_time = 0
         self.latest_img_array = None
         self.total_assault_difficulty_names = ["NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT"]
@@ -117,7 +118,13 @@ class Baas_thread:
 
     def set_ocr(self, ocr):
         self.ocr = ocr
-        if self.ocr.client.config.server_is_remote:
+        ocr_client = getattr(ocr, "client", None)
+        ocr_config = getattr(ocr_client, "config", None)
+        if utils.env_enabled("BAAS_ANDROID"):
+            self.ocr_img_pass_method = 1
+        elif ocr_config is not None and getattr(ocr_config, "server_is_remote", False):
+            self.ocr_img_pass_method = 1
+        elif ocr is None:
             self.ocr_img_pass_method = 1
         else:
             self.ocr_img_pass_method = 0
@@ -309,6 +316,9 @@ class Baas_thread:
         return True
 
     def start_emulator(self):
+        if utils.env_enabled("BAAS_ANDROID"):
+            self.logger.info("Android embedded mode detected; skip desktop emulator startup.")
+            return
         self.emulator_start_stat = self.config.open_emulator_stat
         self.wait_time = self.config.emulator_wait_time
         if not self.start_check_emulator_stat(self.emulator_start_stat, self.wait_time):
@@ -372,6 +382,12 @@ class Baas_thread:
         self._read_DeviceOption_ocr_language(path)
 
     def _get_android_device_ocr_language(self):
+        if utils.env_enabled("BAAS_ANDROID") and self.server == "Global":
+            self.ocr_language = os.getenv("BAAS_ANDROID_GLOBAL_OCR_LANGUAGE", "en-us")
+            self.logger.warning(
+                "Android embedded mode cannot pull DeviceOption through adb; use " + self.ocr_language
+            )
+            return
         if self.server == "CN":
             self.ocr_language = "zh-cn"
         elif self.server == "Global":
@@ -415,6 +431,18 @@ class Baas_thread:
                 raise Exception("Global Server Invalid Language : " + game_lan + ".")
 
     def check_atx(self):
+        if utils.env_enabled("BAAS_ANDROID"):
+            self.logger.info("--------------Check ATX install ----------------")
+            try:
+                version = requests.get("http://127.0.0.1:7912/version", timeout=3).text
+            except requests.RequestException as exc:
+                raise RuntimeError(
+                    "Android embedded mode requires local uiautomator2 agent on 127.0.0.1:7912"
+                ) from exc
+            self.logger.info("ATX agent version: [ " + version + " ].")
+            self.wait_uiautomator_start()
+            self.logger.info("Uiautomator2 service started.")
+            return
         self.logger.info("--------------Check ATX install ----------------")
         _d = self.u2._wait_for_device()
         if not _d:
@@ -910,6 +938,20 @@ class Baas_thread:
         self.screenshot_interval = self.screenshot.set_screenshot_interval(interval)
 
     def wait_uiautomator_start(self):
+        if utils.env_enabled("BAAS_ANDROID"):
+            for _ in range(0, 10):
+                try:
+                    self.u2.uiautomator.start()
+                    while not self.u2.uiautomator.running():
+                        time.sleep(0.1)
+                    self.latest_img_array = self.normalize_screenshot(
+                        cv2.cvtColor(np.array(self.u2.screenshot()), cv2.COLOR_RGB2BGR)
+                    )
+                    return
+                except Exception as exc:  # noqa: BLE001 - retry uiautomator startup
+                    print(exc)
+                    time.sleep(0.3)
+            raise RuntimeError("Android embedded uiautomator2 agent is not responding")
         for i in range(0, 10):
             try:
                 self.u2.uiautomator.start()

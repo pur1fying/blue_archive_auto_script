@@ -1,10 +1,12 @@
 import sys
+import time
 
+from core.device.android_local import resolve_android_local_adapters
 from core.device.screenshot.scrcpy import ScrcpyScreenshot
 from core.device.screenshot.nemu import NemuScreenshot
 from core.device.screenshot.adb import AdbScreenshot
 from core.device.screenshot.uiautomator2 import U2Screenshot
-import time
+from core.utils import env_enabled
 
 
 class Screenshot:
@@ -23,6 +25,14 @@ class Screenshot:
         self.init_screenshot_instance()
 
     def init_screenshot_instance(self):
+        if env_enabled("BAAS_ANDROID") and self.Baas_instance.is_android_device:
+            method, _, screenshot_cls = resolve_android_local_adapters()
+            self.method = method
+            self.config.screenshot_method = method
+            self.logger.info("Screenshot method : " + self.method)
+            self.screenshot_instance = screenshot_cls(self.connection)
+            return
+
         self.method = self.config.screenshot_method
         self.logger.info("Screenshot method : " + self.method)
 

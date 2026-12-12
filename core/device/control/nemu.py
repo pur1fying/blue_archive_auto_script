@@ -1,4 +1,5 @@
 from core.device.nemu_client import NemuClient, NemuIpcIncompatible, NemuIpcError
+import math
 import time
 import numpy as np
 import os.path
@@ -118,13 +119,39 @@ class NemuControl:
         time.sleep(0.035)
 
     def swipe(self, x1, y1, x2, y2, duration):
-        points = insert_swipe(p0=(x1, y1), p3=(x2, y2))
+        points = list(insert_swipe(p0=(x1, y1), p3=(x2, y2)))
+        if duration is None:
+            for point in points:
+                self.nemu_client.down(*point)
+                time.sleep(0.010)
+            self.nemu_client.up()
+            time.sleep(0.050)
+            return
 
-        for point in points:
-            self.nemu_client.down(*point)
-            time.sleep(0.010)
+        seconds = float(duration)
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Swipe duration must be finite and non-negative.")
 
-        self.nemu_client.up()
+        target = (int(x2), int(y2))
+        if not points:
+            points.append((int(x1), int(y1)))
+        if tuple(points[-1]) != target:
+            points.append(target)
+
+        started = time.monotonic()
+
+        def wait_until(deadline):
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
+
+        try:
+            for index, point in enumerate(points):
+                wait_until(started + seconds * index / max(1, len(points) - 1))
+                self.nemu_client.down(*point)
+            wait_until(started + seconds)
+        finally:
+            self.nemu_client.up()
         time.sleep(0.050)
 
     def long_click(self, x, y, duration):

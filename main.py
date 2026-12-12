@@ -1,44 +1,50 @@
 import json
 import os
+import traceback
 
-from core.utils import Logger
+from core.exception import RuntimeInitializationError
+from core.utils import Logger, env_enabled
+
 
 class Main:
-    def __init__(self, logger_signal=None, ocr_needed=None):
+    def __init__(self, logger_signal=None, ocr_needed=None, *, jsonify=False, lazy_data=False, **kwargs):
         self.ocr_needed = ocr_needed
         self.ocr = None
-        self.logger = Logger(logger_signal)
+        self.logger = Logger(logger_signal, jsonify=jsonify)
         self.project_dir = os.path.abspath(os.path.dirname(__file__))
         self.logger.info(self.project_dir)
-        self.init_all_data()
+        if not lazy_data:
+            self.init_all_data()
         self.threads = {}
 
-    def init_all_data(self):
-        if not self.init_ocr():
-            self.logger.error("Ocr Init Incomplete Please restart .")
-            return
-        self.init_static_config()
-        self.logger.info("-- All Data Initialization Complete Script ready--")
-
-    def init_ocr(self):
-        from core.ocr import ocr
-        from core.ocr.baas_ocr_client.server_installer import check_git
-
+    def init_all_data(self, need_ocr_update_check=True):
         try:
-            check_git(self.logger)
-        except Exception as e:
-            self.logger.error("OCR Update Failed.")
-            import traceback
+            self.init_ocr(need_ocr_update_check=need_ocr_update_check)
+        except Exception as exc:
+            self.logger.error("OCR initialization failed")
             self.logger.error(traceback.format_exc())
-            self.logger.info("Try to Start OCR Server Without Update.")
+            if not env_enabled("BAAS_ALLOW_MISSING_OCR"):
+                raise RuntimeInitializationError("ocr", str(exc) or type(exc).__name__) from exc
+            self.logger.warning("Ocr Init Incomplete. Continuing because missing OCR is allowed.")
+        if self.init_static_config() is False:
+            raise RuntimeInitializationError("config", "Static config initialization failed")
+        self.logger.info("-- All Data Initialization Complete Script ready--")
+        return True
 
-        try:
-            self.ocr = ocr.Baas_ocr(logger=self.logger, ocr_needed=self.ocr_needed)
-            self.ocr.client.start_server()
-            return True
-        except Exception as e:
-            self.logger.error(e)
-            return False
+    def init_ocr(self, need_ocr_update_check=True):
+        from core.ocr import ocr
+
+        if need_ocr_update_check:
+            try:
+                from core.ocr.baas_ocr_client.server_installer import check_git
+
+                check_git(self.logger)
+            except Exception:
+                self.logger.error("OCR Update Failed.")
+                self.logger.error(traceback.format_exc())
+                self.logger.info("Try to Start OCR Server Without Update.")
+        self.ocr = ocr.Baas_ocr(logger=self.logger, ocr_needed=self.ocr_needed)
+        return True
 
     def get_thread(
             self,
@@ -65,13 +71,16 @@ class Main:
             return False
 
     def init_static_config(self):
+        from core.config.config_set import ConfigSet
+
         try:
-            self.static_config = self.operate_dict(
-                json.load(open(self.project_dir + "/config/static.json", 'r', encoding='utf-8')))
+            if ConfigSet.static_config is None:
+                ConfigSet._init_static_config()
+            self.static_config = ConfigSet.static_config
             return True
-        except Exception as e:
+        except Exception:
             self.logger.error("Static Config initialization failed")
-            self.logger.error(e.__str__())
+            self.logger.error(traceback.format_exc())
             return False
 
     def operate_dict(self, dic):

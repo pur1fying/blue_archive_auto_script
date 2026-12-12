@@ -1,4 +1,6 @@
 import logging
+import os
+import queue
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -8,6 +10,11 @@ from rich.console import Console
 from rich.markup import escape
 
 console = Console()
+
+
+def env_enabled(name: str) -> bool:
+    """Return True when an environment flag is set to a truthy value."""
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def delay(wait=1):
@@ -43,15 +50,18 @@ class Logger:
     Logger class for logging
     """
 
-    def __init__(self, logger_signal):
+    def __init__(self, logger_signal, jsonify: bool = False):
         """
         :param logger_signal: Logger signal broadcasts log level and log message
+        :param jsonify: When True, enqueue structured log records into log_collector
         """
         # Init logger signal, logs and logger,
         # logger signal is used to output log to logger box or other output
         self.logs = ""
         self.logger_signal = logger_signal
-        if not self.logger_signal:
+        self.log_collector = queue.Queue()
+        self.jsonify = bool(jsonify)
+        if not self.logger_signal and not self.jsonify:
             # if the logger signal is not configured, we use rich traceback then
             # to better display error messages in console
             from rich.traceback import install
@@ -70,6 +80,14 @@ class Logger:
         :param level: log level(1: INFO, 2: WARNING, 3: ERROR, 4: CRITICAL)
         :return: None
         """
+        if self.jsonify:
+            self.log_collector.put({
+                "time": datetime.now(),
+                "level": level,
+                "message": str(message),
+            })
+            return
+
         # If raw_print is True, output log to logger box
         if level < 1 or level > 4:
             raise ValueError("Invalid log level")

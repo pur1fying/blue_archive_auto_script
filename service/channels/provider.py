@@ -22,7 +22,10 @@ class ProviderChannelHandler:
             scopes = self.context.log_manager.get_scopes()
             await endpoint.send_json({"type": "logs_full", "scopes": scopes, "entries": history})
             await endpoint.send_json({"type": "status", "status": self.context.runtime.current_status()})
-            if self.context.runtime.is_all_data_initialized:
+            init_status_getter = getattr(self.context.runtime, "initialization_status", None)
+            if callable(init_status_getter):
+                await endpoint.send_json({"type": "status", "status": init_status_getter()})
+            elif self.context.runtime.is_all_data_initialized:
                 await endpoint.send_json({"type": "status", "status": {"is_all_data_initialized": True}})
             tasks.extend(
                 [

@@ -1,9 +1,11 @@
 import sys
 
+from core.device.android_local import resolve_android_local_adapters
 from core.device.control.nemu import NemuControl
 from core.device.control.adb import AdbControl
 from core.device.control.uiautomator2 import U2Control
 from core.device.control.scrcpy import ScrcpyControl
+from core.utils import env_enabled
 
 
 class Control:
@@ -19,6 +21,14 @@ class Control:
         self.init_control_instance()
 
     def init_control_instance(self):
+        if env_enabled("BAAS_ANDROID") and self.Baas_instance.is_android_device:
+            method, control_cls, _ = resolve_android_local_adapters()
+            self.method = method
+            self.config.control_method = method
+            self.logger.info("Control method : " + self.method)
+            self.control_instance = control_cls(self.connection)
+            return
+
         self.method = self.config.control_method
         self.logger.info("Control method : " + self.method)
 

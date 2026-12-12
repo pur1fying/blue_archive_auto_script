@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 
@@ -5,6 +6,7 @@ from adbutils import adb
 from adbutils.errors import AdbTimeout, AdbError
 
 from core.exception import RequestHumanTakeOver
+from core.utils import env_enabled
 
 # reference : [ https://github.com/LmeSzinc/AzurLaneAutoScript/blob/master/module/device/connection.py ]
 class Connection:
@@ -16,6 +18,17 @@ class Connection:
         self.config = self.config_set.config
         self.static_config = self.config_set.static_config
         self.server = None
+        if env_enabled("BAAS_ANDROID"):
+            self.skip_package_detection = skip_package_detection
+            self.activity = None
+            self.package = None
+            self.serial = os.getenv("BAAS_ANDROID_U2_SERIAL", "127.0.0.1:7912").strip() or "127.0.0.1:7912"
+            self.adbIP, self.adbPort = Connection._split_serial(self.serial)
+            self._is_android_device = True
+            self.logger.info("Android embedded mode detected; use local uiautomator2 agent.")
+            self.logger.info(f"Serial : {self.serial}")
+            self._resolve_configured_package()
+            return
         if self.config.server in ["Steam国际服", "日服PC端"]:
             if self.config.server == "Steam国际服":
                 self.server = "Global"
@@ -26,6 +39,35 @@ class Connection:
         else:
             self._init_android_device(skip_package_detection)
             self._is_android_device = True
+
+    @staticmethod
+    def _split_serial(serial):
+        serial = Connection.revise_serial(serial)
+        try:
+            ip, port = serial.rsplit(":", 1)
+        except ValueError:
+            return serial, ""
+        return ip, port
+
+    def _resolve_configured_package(self):
+        server = self.config.server
+        if server == "auto":
+            raise RequestHumanTakeOver("Android embedded mode requires an explicit game server.")
+        if server == "官服" or server == "B服":
+            self.server = "CN"
+        elif server == "国际服" or server == "国际服青少年" or server == "韩国ONE":
+            self.server = "Global"
+        elif server == "日服":
+            self.server = "JP"
+        else:
+            raise RequestHumanTakeOver("Unsupported Android game server: " + str(server))
+        try:
+            self.package = self.static_config.package_name[server]
+            self.activity = self.static_config.activity_name[server]
+        except KeyError as exc:
+            raise RequestHumanTakeOver("Game package is not configured: " + str(server)) from exc
+        self.logger.info("Package : " + self.package)
+        self.logger.info("Server : " + self.server)
 
     def _init_android_device(self, skip_package_detection=False):
         self.activity = None
@@ -325,6 +367,14 @@ class Connection:
         return self.activity
 
     def get_current_package(self):
+        if env_enabled("BAAS_ANDROID"):
+            u2 = getattr(self.Baas_thread, "u2", None)
+            if u2 is None:
+                return ""
+            current = u2.app_current()
+            if isinstance(current, dict):
+                return current.get("package", "")
+            return getattr(current, "package", "") or ""
         self.logger.info("Get Current Package.")
         for _ in range(3):
             d = adb.device(self.serial)
