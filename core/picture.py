@@ -5,6 +5,7 @@ import typing
 from typing import TYPE_CHECKING
 
 from core import color, image
+from core.startup_notice import find_global_news_close
 from core.color import match_rgb_feature
 from core.exception import RequestHumanTakeOver, FunctionCallTimeout, PackageIncorrect
 from module.main_story import set_acc_and_auto
@@ -72,6 +73,10 @@ def co_detect(
     if type(img_ends) is not list:
         img_ends = [img_ends]
 
+    news_context = self.server == "Global" and (
+        "main_page_news" in (img_reactions or {})
+        or "main_page_news" in (pop_ups_img_reactions or {})
+    )
     while self.flag_run:
         current_time = time.time()
         if skip_first_screenshot:
@@ -94,6 +99,23 @@ def co_detect(
 
         # loading check
         color.wait_loading(self)
+
+        # A news overlay can cover the background home button. Close its own
+        # X before considering background stage features or home reactions.
+        if news_context:
+            news_close = find_global_news_close(self)
+            if news_close is not None:
+                feature_last_appear_time = current_time
+                if (self.last_click_name != "main_page_news-close"
+                        or current_time - self.last_click_time > 2):
+                    self.logger.info(f"News close button matched -> Click @ {news_close}")
+                    self.click(*news_close, wait_over=True)
+                    self.last_click_time = time.time()
+                    self.last_click_position = news_close
+                    self.last_click_name = "main_page_news-close"
+                else:
+                    time.sleep(min(self.screenshot_interval, 0.2))
+                continue
 
         # exit the stage if any end feature is matched
         for rgb_feature in rgb_ends:

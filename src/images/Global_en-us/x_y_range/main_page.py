@@ -1,6 +1,7 @@
 prefix = "main_page"
 path = "main_page"
 x_y_range = {
+    'news-close': (1203, 27, 1236, 60),
     'get-character': (800, 183, 1094, 219),
     'bus': (107, 9, 240, 40),
     'quick-home': (1215, 5, 1255, 42),
