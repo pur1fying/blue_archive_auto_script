@@ -130,7 +130,15 @@ class BaasOcrClient:
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                 text=True
             )
-        self._wait_for_server()
+        try:
+            self._wait_for_server()
+        except Exception:
+            # A server that never becomes ready must not be left behind: an
+            # orphaned BAAS_ocr_server keeps the executable locked and blocks
+            # repository updates on Windows. _discard_server never raises, so
+            # the original start failure propagates unchanged.
+            self._discard_server()
+            raise
 
     def _wait_for_server(self, timeout=30.0):
         # The shipped OCR server has no GET / route and returns 404 once it
@@ -154,14 +162,94 @@ class BaasOcrClient:
             time.sleep(0.02)
         raise RuntimeError("Fail to start ocr server: " + detail)
 
-    def stop_server(self):
-        self.server_process.stdin.write("exit\n")
-        self.server_process.stdin.flush()
-        return_code = self.server_process.wait(10)
-        if return_code != 0:
-            raise RuntimeError("Fail to stop server.")
-        self.server_process.stdin.close()
-        self.server_process = None
+    def stop_server(self, timeout=10):
+        # Idempotent: a server that was never started, already stopped, or
+        # died on its own must not raise on repeated calls. The process
+        # reference is kept until the child is confirmed to have exited, so
+        # a failed stop can be retried instead of losing the handle.
+        process = self.server_process
+        if process is None:
+            return
+        try:
+            if process.poll() is not None:
+                self.server_process = None
+                return
+            try:
+                if process.stdin is not None:
+                    process.stdin.write("exit\n")
+                    process.stdin.flush()
+            except (OSError, ValueError):
+                # The pipe broke while writing; the bounded wait and the
+                # force path below still apply.
+                pass
+            try:
+                return_code = process.wait(timeout)
+            except subprocess.TimeoutExpired:
+                return_code = None
+            if return_code is None:
+                # The server ignored the exit command: terminate it so the
+                # executable is released for repository updates.
+                if self._force_stop(process):
+                    self.server_process = None
+                    return
+                raise RuntimeError(
+                    f"Fail to stop server: process {process.pid} "
+                    "did not terminate."
+                )
+            self.server_process = None
+            if return_code != 0:
+                raise RuntimeError("Fail to stop server.")
+        finally:
+            try:
+                if process.stdin is not None:
+                    process.stdin.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _force_stop(process):
+        """Terminate a server that ignored the exit command.
+
+        Returns True when the process is no longer running.
+        """
+        try:
+            process.terminate()
+            process.wait(timeout=5)
+            return True
+        except Exception:
+            pass
+        try:
+            process.kill()
+            process.wait(timeout=5)
+        except Exception:
+            pass
+        return process.poll() is not None
+
+    def _discard_server(self):
+        """Release a server child that failed to start.
+
+        Returns True when the child is confirmed to have exited. On failure
+        the process reference is kept so the caller can retry or report it.
+        This method never raises, so it cannot mask the start failure.
+        """
+        process = self.server_process
+        if process is None:
+            return True
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+        except Exception:
+            pass
+        try:
+            process.wait(timeout=2)
+            self.server_process = None
+            return True
+        except subprocess.TimeoutExpired:
+            pass
+        if self._force_stop(process):
+            self.server_process = None
+            return True
+        return False
 
     def init_model(self, language: list[str], gpu_id=-1, num_thread=4, EnableCpuMemoryArena=False):
         url = self.config.base_url + "/init_model"

@@ -13,6 +13,11 @@ class Baas_ocr:
         self.client = None
         self._init_client(ocr_needed)
 
+    def close(self):
+        """Stop the OCR server child process; safe to call repeatedly."""
+        if self.client is not None:
+            self.client.stop_server()
+
     def recognize_int(self, baas, region, log_info="", filter_score=0.2, preprocess_img=None) -> int:
         res = self.get_region_res(
             baas=baas,
@@ -99,9 +104,27 @@ class Baas_ocr:
         self.client = Client.BaasOcrClient()
         self._detect_usable_port()
         self.client.start_server()
-        self.enable_thread_pool(4)
-        self.init_model(ocr_needed)
-        self.test_models(ocr_needed)
+        try:
+            self.enable_thread_pool(4)
+            self.init_model(ocr_needed)
+            self.test_models(ocr_needed)
+        except Exception:
+            # Initialization failed after the server started: release the
+            # child process so a failed OCR start cannot leave an orphaned
+            # BAAS_ocr_server holding the executable and the OCR port. The
+            # original exception always propagates unchanged.
+            try:
+                self.client.stop_server()
+            except Exception:
+                self.logger.warning(
+                    "OCR server cleanup failed after initialization error."
+                )
+            residual = self.client.server_process
+            if residual is not None:
+                self.logger.warning(
+                    f"OCR server process {residual.pid} could not be released."
+                )
+            raise
 
     def _detect_usable_port(self):
         port = self.client.config.port
