@@ -22,8 +22,7 @@ class ProviderChannelHandler:
             scopes = self.context.log_manager.get_scopes()
             await endpoint.send_json({"type": "logs_full", "scopes": scopes, "entries": history})
             await endpoint.send_json({"type": "status", "status": self.context.runtime.current_status()})
-            if self.context.runtime.is_all_data_initialized:
-                await endpoint.send_json({"type": "status", "status": {"is_all_data_initialized": True}})
+            await endpoint.send_json({"type": "status", "status": self.context.runtime.initialization_status()})
             tasks.extend(
                 [
                     asyncio.create_task(self._send_queue(endpoint, log_queue, "log", send_lock)),
