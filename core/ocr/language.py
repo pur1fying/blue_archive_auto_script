@@ -31,22 +31,8 @@ def _detect_host_language() -> str:
     return _read_device_option_language(path)
 
 
-def _detect_android_language(baas):
-    """Resolve OCR language for an Android game client."""
-    if baas.server == 'CN':
-        return 'zh-cn'
-    if baas.server == 'JP':
-        return 'ja-jp'
-    if baas.server != 'Global':
-        return None
-
-    if utils.env_enabled('BAAS_ANDROID'):
-        language = os.getenv('BAAS_ANDROID_GLOBAL_OCR_LANGUAGE', 'en-us')
-        baas.logger.warning(
-            'Android embedded mode cannot pull DeviceOption through adb; use ' + language
-        )
-        return language
-
+def _detect_global_adb_language(baas) -> str:
+    """Pull ``DeviceOption`` over ADB for a desktop-managed Android Global client."""
     basic_path = baas.u2._adb_device.shell('echo $EXTERNAL_STORAGE').strip()
     src = '/'.join([basic_path, 'Android', 'data', baas.package_name, 'files', 'DeviceOption'])
     dst = os.path.basename(baas.config_set.config_dir) + '_DeviceOption.json'
@@ -61,13 +47,22 @@ def _detect_android_language(baas):
 
 
 def detect_ocr_language(baas) -> None:
-    """Populate ``baas.ocr_language`` based on platform and game server."""
-    if baas.is_android_device:
-        baas.ocr_language = _detect_android_language(baas)
+    """Populate ``baas.ocr_language`` based on platform, runtime, and game server."""
+    if baas.server == 'CN' and baas.is_android_device:
+        baas.ocr_language = 'zh-cn'
     elif baas.server == 'JP':
         baas.ocr_language = 'ja-jp'
     elif baas.server == 'Global':
-        baas.ocr_language = _detect_host_language()
+        if not baas.is_android_device:
+            baas.ocr_language = _detect_host_language()
+        elif utils.is_android_runtime():
+            language = os.getenv('BAAS_ANDROID_GLOBAL_OCR_LANGUAGE', 'en-us')
+            baas.logger.warning(
+                'Android embedded mode cannot pull DeviceOption through adb; use ' + language
+            )
+            baas.ocr_language = language
+        else:
+            baas.ocr_language = _detect_global_adb_language(baas)
     else:
         baas.ocr_language = None
     baas.logger.kv('OCR Language', baas.ocr_language)

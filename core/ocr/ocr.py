@@ -4,7 +4,7 @@ import os.path
 
 from core.exception import OcrInternalError
 from core.ocr.baas_ocr_client import Client
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 
 
 class Baas_ocr:
@@ -97,7 +97,7 @@ class Baas_ocr:
 
     def _init_client(self, ocr_needed):
         ocr_needed = self.unique_language(ocr_needed)
-        if env_enabled("BAAS_ANDROID"):
+        if is_android_runtime():
             from core.ocr.baas_ocr_client import android_client as ocr_client_module
         else:
             ocr_client_module = Client

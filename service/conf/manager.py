@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Union
 from watchfiles import Change, awatch
 
 from core.config.json_file import write_json_atomic
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 from deploy.installer.const import normalize_update_channel
 from service.types import PatchOperation, SyncPushPayload
 from service.android_modes import ANDROID_LOCAL_METHOD
@@ -127,7 +127,7 @@ class ConfigManager:
 
     @staticmethod
     def _normalize_android_config(data: Any) -> Any:
-        if not env_enabled("BAAS_ANDROID"):
+        if not is_android_runtime():
             return data
         if not isinstance(data, dict):
             return data

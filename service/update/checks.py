@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 from deploy.installer.const import GetShaMethod, get_remote_sha_methods_for_channel, normalize_update_channel
 from deploy.installer.mirrorc_update.const import MirrorCErrorCode
 from deploy.installer.mirrorc_update.mirrorc_updater import MirrorC_Updater
@@ -200,7 +200,7 @@ def test_repo_sha(config: dict[str, Union[str, GetShaMethod]], timeout: float) -
         success, value = _github_api_get_latest_sha(config, timeout)
     elif method == GetShaMethod.MIRRORC_API:
         success, value = _mirrorc_api_get_latest_sha(timeout, str(config.get("channel") or _setup_channel()[0]))
-    elif _is_android_runtime():
+    elif is_android_runtime():
         success, value = _android_http_get_latest_sha(config, timeout)
     else:
         success, value = _git_wrapper_get_latest_sha(config, timeout)
@@ -352,7 +352,7 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
     structured response that can be consumed by service endpoints.
     """
     try:
-        is_android = _is_android_runtime()
+        is_android = is_android_runtime()
         if is_android:
             setup_toml, setup_path = _load_migrated_setup()
             local_version = setup_toml["general"].get("current_baas_sha", "")
@@ -453,7 +453,7 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
 
 
 def _is_android_runtime() -> bool:
-    return env_enabled("BAAS_ANDROID")
+    return is_android_runtime()
 
 
 def _github_archive_config(channel: str) -> Dict[str, Any]:
@@ -497,20 +497,11 @@ def _copy_android_update_tree(source_root: Path, target_root: Path) -> None:
             shutil.copy2(item, target)
 
 
-def _android_update_to_latest(
-    setup_path: Union[Path, None] = None,
-    progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+def _apply_android_archive_update(
+    data: Dict[str, Any],
+    path: Path,
+    emit: Callable[..., None],
 ) -> Dict[str, Any]:
-    def emit(stage: str, **payload: Any) -> None:
-        if progress:
-            progress(stage, payload)
-
-    emit("read_setup")
-    data, path = _load_migrated_setup(setup_path)
-    if data["general"].get("no_update", False):
-        emit("skipped", reason="no_update")
-        return {"status": "skipped", "reason": "no_update"}
-
     channel = setup_channel(data)
     github_source = _github_archive_config(channel)
     archive_source = _android_archive_config(data, channel)
@@ -571,18 +562,20 @@ def update_to_latest_with_progress(
     setup_path: Union[Path, None] = None,
     progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ):
-    if _is_android_runtime():
-        return _android_update_to_latest(setup_path, progress=progress)
-    if progress:
-        progress("update_start", {})
+    def emit(stage: str, **payload: Any) -> None:
+        if progress:
+            progress(stage, payload)
+
+    is_android = is_android_runtime()
+    emit("read_setup" if is_android else "update_start")
     data, path = _load_migrated_setup(setup_path)
     if data["general"].get("no_update", False):
-        if progress:
-            progress("skipped", {"reason": "no_update"})
+        emit("skipped", reason="no_update")
         return {"status": "skipped", "reason": "no_update"}
+    if is_android:
+        return _apply_android_archive_update(data, path, emit)
     update_repo_to_latest(data, path)
-    if progress:
-        progress("done", {})
+    emit("done")
 
 
 def update_to_latest(setup_path: Union[Path, None] = None):

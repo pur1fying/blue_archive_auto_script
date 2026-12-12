@@ -79,6 +79,7 @@ class Baas_thread:
         self.exit_signal = exit_signal
 
         self.connection = None
+        self.is_android_runtime = utils.is_android_runtime()
         self.is_android_device = False
         self.control = None
         self.screenshot = None
@@ -127,7 +128,7 @@ class Baas_thread:
         ocr_config = getattr(ocr_client, "config", None)
         if (
             ocr is None
-            or utils.env_enabled("BAAS_ANDROID")
+            or self.is_android_runtime
             or getattr(ocr_config, "server_is_remote", False)
         ):
             self.ocr_img_pass_method = 1

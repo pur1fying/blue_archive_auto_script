@@ -6,7 +6,7 @@ import os
 import platform
 from typing import Optional
 
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 
 ANDROID_LIBCXX_NAME = "libc++_baasxx.so"
 ANDROID_SERVER_LIBRARY_NAME = "libBAAS_ocr_server.so"
@@ -23,11 +23,6 @@ _BRANCH_TO_ABI = {
     "android-arm64-v8a": "arm64-v8a",
     "android-x86_64": "x86_64",
 }
-
-
-def is_android_runtime() -> bool:
-    """Return True when running inside the embedded Android runtime."""
-    return env_enabled("BAAS_ANDROID")
 
 
 def _android_machine() -> str:

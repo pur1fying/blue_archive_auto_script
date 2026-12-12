@@ -6,7 +6,7 @@ from adbutils import adb
 from adbutils.errors import AdbTimeout, AdbError
 
 from core.exception import RequestHumanTakeOver
-from core.utils import android_u2_serial, env_enabled
+from core.utils import android_u2_serial, is_android_runtime
 
 # reference : [ https://github.com/LmeSzinc/AzurLaneAutoScript/blob/master/module/device/connection.py ]
 class Connection:
@@ -26,27 +26,15 @@ class Connection:
         self.config = self.config_set.config
         self.static_config = self.config_set.static_config
         self.server = None
-        if env_enabled("BAAS_ANDROID"):
-            self.skip_package_detection = skip_package_detection
-            self.activity = None
-            self.package = None
-            self.serial = android_u2_serial()
-            self.adbIP, self.adbPort = Connection._split_serial(self.serial)
-            self._is_android_device = True
-            self.logger.kv("Runtime Mode", "android-embedded")
-            self.logger.kv("Serial", self.serial)
-            self._resolve_configured_package()
-            return
-        if self.config.server in ["Steam国际服", "日服PC端"]:
-            if self.config.server == "Steam国际服":
-                self.server = "Global"
-            elif self.config.server == "日服PC端":
-                self.server = "JP"
+        self.skip_package_detection = skip_package_detection
+        self.is_android_runtime = is_android_runtime()
+        if not self.is_android_runtime and self.config.server in ["Steam国际服", "日服PC端"]:
+            self.server = "Global" if self.config.server == "Steam国际服" else "JP"
             self._is_android_device = False
             self._init_app_process()
         else:
-            self._init_android_device(skip_package_detection)
             self._is_android_device = True
+            self._init_android_device(skip_package_detection)
 
     @staticmethod
     def _split_serial(serial):
@@ -57,25 +45,17 @@ class Connection:
             return serial, ""
         return ip, port
 
-    def _resolve_configured_package(self):
-        server = self.config.server
-        if server == "auto":
-            raise RequestHumanTakeOver("Android embedded mode requires an explicit game server.")
-        region = self._SERVER_TO_REGION.get(server)
-        if region is None:
-            raise RequestHumanTakeOver("Unsupported Android game server: " + str(server))
-        self.server = region
-        try:
-            self.package = self.static_config.package_name[server]
-            self.activity = self.static_config.activity_name[server]
-        except KeyError as exc:
-            raise RequestHumanTakeOver("Game package is not configured: " + str(server)) from exc
-        self.logger.kv("Package", self.package)
-        self.logger.kv("Server", self.server)
-
     def _init_android_device(self, skip_package_detection=False):
         self.activity = None
         self.package = None
+        if self.is_android_runtime:
+            self.serial = android_u2_serial()
+            self.adbIP, self.adbPort = Connection._split_serial(self.serial)
+            self.logger.kv("Runtime Mode", "android-embedded")
+            self.logger.kv("Serial", self.serial)
+            self.detect_package()
+            return
+
         self.adbIP = self.config.adbIP
         self.adbPort = self.config.adbPort
         is_usb_or_emulator_device = (self.adbIP == "" or self.adbPort == "")
@@ -275,17 +255,32 @@ class Connection:
     # set corresponding package
     def detect_package(self):
         server = self.config.server
-        package_exist = False
+        package_checked = False
         if server == "auto":
+            if self.is_android_runtime:
+                raise RequestHumanTakeOver("Android embedded mode requires an explicit game server.")
             self.auto_detect_package()
-            package_exist = True
-        server = self.config.server
+            server = self.config.server
+            package_checked = True
+
         region = self._SERVER_TO_REGION.get(server)
         if region is not None:
             self.server = region
-        if not package_exist:
+        elif self.is_android_runtime:
+            raise RequestHumanTakeOver("Unsupported Android game server: " + str(server))
+
+        try:
+            target_package = self.static_config.package_name[server]
+            target_activity = self.static_config.activity_name[server]
+        except KeyError as exc:
+            raise RequestHumanTakeOver("Game package is not configured: " + str(server)) from exc
+
+        if self.is_android_runtime:
+            self.package = target_package
+            self.logger.kv("Package", self.package)
+        elif not package_checked:
             self.check_package_exist(server)
-        self.activity = self.static_config.activity_name[server]
+        self.activity = target_activity
         self.logger.kv("Server", self.server)
 
     def auto_detect_package(self):
@@ -302,7 +297,7 @@ class Connection:
             raise RequestHumanTakeOver("No available package.")
         if len(available_packages) == 1:
             self.logger.info(f"Only find one available package [ {available_packages[0]} ], using it.")
-            self.config.server, self.package2server(available_packages[0])
+            self.config.server = self.package2server(available_packages[0])
             self.package = available_packages[0]
             return
         self.logger.error("Multiple available packages found.")
@@ -358,7 +353,7 @@ class Connection:
         return self.activity
 
     def get_current_package(self):
-        if env_enabled("BAAS_ANDROID"):
+        if self.is_android_runtime:
             u2 = getattr(self.Baas_thread, "u2", None)
             if u2 is None:
                 return ""

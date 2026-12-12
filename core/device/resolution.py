@@ -44,7 +44,7 @@ def _sync_screenshot_resolution(baas, width: int, height: int) -> None:
 
 def wait_uiautomator_start(baas) -> None:
     """Start UIAutomator2 and capture an initial normalized BGR frame."""
-    is_android = utils.env_enabled("BAAS_ANDROID")
+    is_android = utils.is_android_runtime()
     for _ in range(10):
         try:
             baas.u2.uiautomator.start()
@@ -67,12 +67,14 @@ def wait_uiautomator_start(baas) -> None:
 def check_atx(baas) -> None:
     """Verify the ATX agent is reachable (installing it on desktop ADB if needed)."""
     baas.logger.section("Check ATX Agent")
-    if utils.env_enabled("BAAS_ANDROID"):
+    if utils.is_android_runtime():
+        serial = utils.android_u2_serial()
+        base_url = serial if serial.startswith(("http://", "https://")) else f"http://{serial}"
         try:
-            version = requests.get("http://127.0.0.1:7912/version", timeout=3).text
+            version = requests.get(f"{base_url.rstrip('/')}/version", timeout=3).text
         except requests.RequestException as exc:
             raise RuntimeError(
-                "Android embedded mode requires local uiautomator2 agent on 127.0.0.1:7912"
+                f"Android embedded mode requires local uiautomator2 agent on {serial}"
             ) from exc
         baas.logger.kv("ATX Version", version.strip())
     else:

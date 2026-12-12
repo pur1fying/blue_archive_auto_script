@@ -10,7 +10,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request, Response
 import requests
 
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 from service.auth import AuthenticationError, b64d
 from service.system_logging import clear_system_logs, read_system_logs, system_log_files
 
@@ -153,7 +153,7 @@ async def android_wiki_proxy(request: Request, path: str = "/") -> Response:
 
 
 def _require_android_loopback(request: Request) -> None:
-    if not env_enabled("BAAS_ANDROID"):
+    if not is_android_runtime():
         raise HTTPException(status_code=404, detail="Not found")
     _require_loopback(request)
 

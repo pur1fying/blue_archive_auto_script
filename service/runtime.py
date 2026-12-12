@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from core.exception import RuntimeInitializationError
-from core.utils import android_u2_serial, env_enabled
+from core.utils import android_u2_serial, is_android_runtime
 
 from .conf import ConfigInitializer
 from .conf import resolve_config_dir
@@ -59,7 +59,7 @@ MAX_SHA_TEST_TIMEOUT = 10.0
 
 
 def _is_android_runtime() -> bool:
-    return env_enabled("BAAS_ANDROID")
+    return is_android_runtime()
 
 
 def _coerce_sha_test_timeout(timeout: Any = None) -> float:
@@ -114,7 +114,7 @@ class _AndroidDisplayResizeGuard:
         return u2.connect(target).shell(command)
 
     def activate(self, logger=None) -> None:
-        if not _is_android_runtime():
+        if not is_android_runtime():
             return
         target_size = self._target_size()
         if target_size is None:
@@ -137,7 +137,7 @@ class _AndroidDisplayResizeGuard:
                 logger.warning(exc)
 
     def release(self, logger=None) -> None:
-        if not _is_android_runtime():
+        if not is_android_runtime():
             return
         with self._lock:
             if self._active_count <= 0:
@@ -155,7 +155,7 @@ class _AndroidDisplayResizeGuard:
                 logger.error(exc)
 
     def force_restore(self, logger=None) -> None:
-        if not _is_android_runtime():
+        if not is_android_runtime():
             return
         with self._lock:
             self._active_count = 0
@@ -738,7 +738,7 @@ class ServiceRuntime:
         Returns:
             Initialized ScrcpyClient.
         """
-        if _is_android_runtime():
+        if is_android_runtime():
             raise RuntimeError("Remote control is disabled on Android")
         from adbutils import adb
         from core.device.connection import Connection
@@ -763,7 +763,7 @@ class ServiceRuntime:
         Returns:
             Structured success/failure payload.
         """
-        if _is_android_runtime():
+        if is_android_runtime():
             return {"status": "disabled", "config_id": config_id, "result": 1}
         loop = asyncio.get_running_loop()
         session = await self.get_session(config_id)
@@ -786,7 +786,7 @@ class ServiceRuntime:
 
     @staticmethod
     async def detect_adb() -> List[str]:
-        if _is_android_runtime():
+        if is_android_runtime():
             configured = os.getenv("BAAS_ANDROID_ADB_SERIAL", "").strip()
             candidates = [configured] if configured else []
             candidates.extend(["127.0.0.1:5555", "localhost:5555"])
@@ -1098,7 +1098,7 @@ class ServiceRuntime:
             self._status_bus.publish_threadsafe({"version": payload})
 
     def _with_android_backend_restart(self, result: Dict[str, Any]) -> Dict[str, Any]:
-        if not (_is_android_runtime() and result.get("restart_required")):
+        if not (is_android_runtime() and result.get("restart_required")):
             return result
         delay = max(0.5, float(os.getenv("BAAS_ANDROID_RESTART_DELAY_SECONDS", "2.0")))
         scheduled = self._schedule_android_backend_restart(delay)
@@ -1134,7 +1134,7 @@ class ServiceRuntime:
         return await run_blocking(self._restart_backend_sync)
 
     def _restart_backend_sync(self) -> Dict[str, Any]:
-        if not _is_android_runtime():
+        if not is_android_runtime():
             return {"status": "skipped", "reason": "restart_backend is only handled inside Android runtime"}
         from android_backend import bootstrap
 

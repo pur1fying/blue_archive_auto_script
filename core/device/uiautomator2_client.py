@@ -9,7 +9,7 @@ from uiautomator2.version import (__apk_version__, __atx_agent_version__, __vers
 import os
 import json
 
-from core.utils import env_enabled
+from core.utils import is_android_runtime
 
 appdir = os.path.join(os.path.expanduser("~"), '.uiautomator2')
 
@@ -21,7 +21,7 @@ class U2Client:
 
     def __init__(self, serial):
         self.serial = serial
-        if env_enabled("BAAS_ANDROID") and not serial.startswith(("http://", "https://")):
+        if is_android_runtime() and not serial.startswith(("http://", "https://")):
             self.connection = u2.connect("http://" + serial)
             return
         if ":" in serial:

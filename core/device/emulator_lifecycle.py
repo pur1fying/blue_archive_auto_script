@@ -76,7 +76,7 @@ def _ensure_emulator_started(baas, enabled: bool, wait_time: float) -> bool:
 
 def start_emulator(baas) -> None:
     """Start the configured desktop emulator unless running inside Android."""
-    if utils.env_enabled("BAAS_ANDROID"):
+    if utils.is_android_runtime():
         baas.logger.info("Android embedded mode detected; skip desktop emulator startup.")
         return
     baas.emulator_start_stat = baas.config.open_emulator_stat

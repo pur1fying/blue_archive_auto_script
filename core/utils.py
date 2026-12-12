@@ -4,7 +4,7 @@ import queue
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Union
+from typing import Optional, Union
 
 from rich.console import Console
 from rich.markup import escape
@@ -13,11 +13,20 @@ console = Console()
 
 
 ANDROID_DEFAULT_U2_SERIAL = "127.0.0.1:7912"
+_IS_ANDROID_RUNTIME: Optional[bool] = None
 
 
 def env_enabled(name: str) -> bool:
     """Return True when an environment flag is set to a truthy value."""
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_android_runtime(refresh: bool = False) -> bool:
+    """Return whether BAAS runs inside the embedded Android runtime (cached after first lookup)."""
+    global _IS_ANDROID_RUNTIME
+    if refresh or _IS_ANDROID_RUNTIME is None:
+        _IS_ANDROID_RUNTIME = env_enabled("BAAS_ANDROID")
+    return _IS_ANDROID_RUNTIME
 
 
 def android_u2_serial() -> str:
