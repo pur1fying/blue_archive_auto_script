@@ -8,7 +8,7 @@ x_y_range = {
 
     'point-up': (1222, 90, 1246, 117),
     'point-down': (1222, 90, 1246, 117),
-    'complete-instantly': (448, 261, 790, 311),
+    'complete-instantly': (512, 259, 768, 290),
     'collect-all-rewards-grey': (1056, 598, 1194, 645),
 
     'start-phase-1-grey': (1010, 643, 1191, 677),
