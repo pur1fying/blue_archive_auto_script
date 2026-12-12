@@ -59,6 +59,7 @@ func_dict = {
     'pass': module.collect_pass_reward.implement,
     'collect_daily_free_power': module.collect_daily_free_power.implement,
     'final_restriction_rls': module.final_restriction_rls.implement,
+    'event_recap_story': module.event_recap_story.implement,
 }
 
 

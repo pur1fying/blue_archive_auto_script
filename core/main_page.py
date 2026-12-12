@@ -75,6 +75,8 @@ MAIN_PAGE_IMG_REACTIONS = {
     'final_restriction_rls_clear-unit-menu': (1104, 135),
     'final_restriction_rls_best-record': (640, 537),
     'cafe_cafe-reward-status': (985, 147),
+    'event_recap_display-setting': (1211, 88),
+    'event_recap_menu': (57, 38),
 }
 
 SERVER_MAIN_PAGE_IMG_REACTIONS = {
