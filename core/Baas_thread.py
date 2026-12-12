@@ -703,7 +703,7 @@ class Baas_thread:
                 'main_page_fieldwork-notice': (1117, 190),
             },
             'Global': {
-                'main_page_news': (1239, 50),
+                'main_page_news': (1222, 42),
                 'main_page_login-store': (883, 162),
                 'main_page_notice2': (936, 96),
                 'main_page_welcome-reward': (640, 548),

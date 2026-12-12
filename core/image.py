@@ -70,6 +70,68 @@ def search_in_area(self, name, area=(0, 0, 1280, 720), threshold=0.8, rgb_diff=2
     return upper_left
 
 
+def search_in_area_multiscale(
+    self,
+    name,
+    area=(0, 0, 1280, 720),
+    scales=(1.0,),
+    threshold=0.8,
+    rgb_diff=20,
+    ret_max_val=False
+):
+    """Search template across multiple scales in reference 1280x720 coordinates."""
+    if name not in position.image_dic[self.identifier]:
+        if ret_max_val:
+            return False, 0
+        return False
+    template_img = position.image_dic[self.identifier][name]
+    ss_img = resize_ss_image(self, area)
+    if ss_img.size == 0:
+        if ret_max_val:
+            return False, 0
+        return False
+
+    best_val = 0.0
+    tpl_h, tpl_w = template_img.shape[:2]
+    ss_h, ss_w = ss_img.shape[:2]
+    for scale in scales:
+        if scale <= 0:
+            continue
+        if scale == 1.0:
+            scaled_tpl = template_img
+        else:
+            w = max(1, int(round(tpl_w * scale)))
+            h = max(1, int(round(tpl_h * scale)))
+            interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+            scaled_tpl = cv2.resize(template_img, (w, h), interpolation=interp)
+        if scaled_tpl.shape[0] > ss_h or scaled_tpl.shape[1] > ss_w:
+            continue
+
+        similarity = cv2.matchTemplate(ss_img, scaled_tpl, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(similarity)
+        if max_val < threshold:
+            if max_val > best_val:
+                best_val = float(max_val)
+            continue
+
+        if type(rgb_diff) == int:
+            matched_area = img_cut(
+                ss_img,
+                (max_loc[0], max_loc[1], max_loc[0] + scaled_tpl.shape[1], max_loc[1] + scaled_tpl.shape[0])
+            )
+            if not compare_image_rgb(scaled_tpl, matched_area, rgb_diff=rgb_diff):
+                continue
+
+        upper_left = (max_loc[0] + area[0], max_loc[1] + area[1])
+        if ret_max_val:
+            return upper_left, float(max_val)
+        return upper_left
+
+    if ret_max_val:
+        return False, best_val
+    return False
+
+
 def click_to_disappear(self, img_possible, x, y):
     msg = 'find : ' + img_possible
     while self.flag_run and compare_image(self, img_possible):

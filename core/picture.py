@@ -221,7 +221,7 @@ def deal_with_pop_ups(self, pop_ups_rgb_reactions: dict = None, pop_ups_img_reac
     if pop_ups_img_reactions is not None:
         common_task_img_reactions.update(pop_ups_img_reactions)
     for rgb_feature, click in common_task_img_reactions.items():
-        if image.compare_image(self, rgb_feature):
+        if match_img_feature(self, rgb_feature):
             if rgb_feature == "activity_choose-buff":
                 self.logger.info("find " + rgb_feature)
                 choose_buff(self)
@@ -250,6 +250,16 @@ def choose_buff(self):
     co_detect(self, None, None, img_ends, img_possibles, True)
 
 
+# Templates whose on-screen size and offset scale with Android WebView DPI.
+MULTISCALE_IMG_FEATURES = {
+    ('Global', 'main_page_news'): {
+        'area': (0, 50, 160, 200),
+        'scales': (1.0, 1.30, 1.14, 0.88, 1.48, 1.70),
+        'min_threshold': 0.85,
+    },
+}
+
+
 def match_img_feature(
     self: Baas_thread,
     img_feature: typing.Union[tuple, str],
@@ -265,6 +275,16 @@ def match_img_feature(
             rgb_diff = img_feature[2]
     else:
         image_name = img_feature
+    spec = MULTISCALE_IMG_FEATURES.get((getattr(self, "server", None), image_name))
+    if spec is not None and getattr(self, "is_android_device", True):
+        return bool(image.search_in_area_multiscale(
+            self,
+            image_name,
+            area=spec['area'],
+            scales=spec['scales'],
+            threshold=max(threshold, spec.get('min_threshold', threshold)),
+            rgb_diff=rgb_diff
+        ))
     return image.compare_image(self, image_name, threshold, rgb_diff)
 
 
@@ -291,7 +311,7 @@ GAME_ONE_TIME_POP_UPS = {
         'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },
     'Global': {
-        'main_page_news': (1239, 50),
+        'main_page_news': (1222, 42),
         'main_page_notice2': (936, 96),
         'main_page_welcome-reward': (640, 548),
         'main_page_item-expired-notice': (922, 159),
