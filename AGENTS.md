@@ -7,7 +7,7 @@
 ## 1. 多仓库职责边界
 
 - **`blue_archive_auto_script`**（本仓）：Python 自动化核心（`core/`、`module/`、`src/`）、无头 FastAPI 后端（`main.service.py`、`service/`）及 Plugin API v1 运行时（`service/plugins/`）。
-- **PyQt5 冻结**：`gui/`（旧版桌面端，入口 `window.py`）已**冻结**，仅留迁移提示与快照（`gui/components/legacy_ui_notice.py`、`gui/util/legacy_migration.py`）。**严禁在 `core/` 或 `module/` 新增任何 `gui.*` 导入**，以免破坏无头 `[service]` 模式（Tauri / WebUI / Android）。
+- **PyQt5 冻结**：`gui/`（入口 `window.py`）已**冻结**，仅留迁移提示与快照；**严禁在 `core/`、`module/` 新增 `gui.*` 导入**，保障无头 `[service]` 模式。
 - **`baas-tauri`**（`Kiramei/baas-tauri`，`../baas-tauri`）：主力桌面 / Android / WebUI 前端（`src/`、`src-tauri/`）、Rust 更新器（`crates/baas-updater/`）、CLI（`baasx/`）及**权威用户与开发者文档站**（`docs/` → `https://baas.wiki`）。
 - **`BAAS_Cpp`**（`pur1fying/BAAS_Cpp`，`../BAAS_Cpp`）：自动战斗解析器与运行时的唯一权威实现，并维护 C++ OCR 服务端（`BAAS_ocr_server` / Android `libBAAS_ocr_server.so`；预编译包发布至 `pur1fying/BAAS_Cpp_prebuild`，由本仓 `core/ocr/baas_ocr_client/` 消费）。
 - **`GO_BAAS`**（`../GO_BAAS`）与 **`baas-auto-fight-webui`**（`../baas-auto-fight-webui`）：自动战斗工作流平台服务端与前端（须遵循 `BAAS_Cpp` 语义）。
@@ -16,14 +16,14 @@
 
 ## 2. 权威开发文档指引
 
-优先读本地 `../baas-tauri/docs/content/docs/zh/reference/`（或 `en/reference/`；侧栏 `developer/` 仅含 `meta.json`，正文在 `reference/*.mdx`）；本地未检出时查 `https://baas.wiki/docs/zh/reference/`。本仓旧 VitePress `docs/` 仅作未迁移主题的历史参考，冲突时以可执行代码及 `baas-tauri/docs` 为准。
+优先读 `../baas-tauri/docs/content/docs/zh/reference/`（或 `https://baas.wiki/docs/zh/reference/`；正文在 `reference/*.mdx`）；旧 `docs/` 仅作历史参考，冲突以代码及 `baas-tauri/docs` 为准。
 
 | 文档（`reference/*.mdx`） | 核心内容 |
 | --- | --- |
 | `backend-development.mdx` | 后端规范（venv、`ServiceContext`、`ConfigSession`、`Scheduler`、`Baas_thread`、`co_detect`、无主动 `sleep`、英文注释、dataclass 生成、pytest） |
 | `backend-repo-conventions.mdx` | 禁止提交根 `.gitignore`，本地忽略写 `.git/info/exclude` |
 | `cli-service.mdx` / `backend-service.mdx` | `main.service.py`、`service.app:app`、CLI 参数与 HTTP/WS/Pipe/SHM 4 逻辑通道 |
-| `auto-fight-dev.mdx` | 截图方式、模板匹配、OCR 服务与自动战斗开发 |
+| `auto-fight-dev.mdx` | 截图方式、模板匹配、OCR 服务、新增图标/头像 UI 标定 Debug 报告规范与自动战斗开发 |
 | `plugin-api.mdx` / `plugin-v1-spec.mdx` | Plugin API v1 清单（`plugin.json`）、存储（`plugins.json`）、5 内置插件与配额 |
 | `updater-internals.mdx` / `commit-history-manifest.mdx` | 更新器、`stable`/`dev` 频道隔离、Android 14 文件 `service/` overlay 与历史清单 |
 | `development.mdx` | `baas-tauri` 文档站维护、构建与中英文同步 |
@@ -34,17 +34,18 @@
 ## 3. 仓库红线与前后端联动
 
 1. **禁止提交根目录 `.gitignore`**：本地忽略一律写入 `.git/info/exclude`。
-2. **禁止在 `core/`、`module/` 新增 `gui.*` 导入**：`service/injection.py` 仅为历史遗留做无头桩替换。
+2. **禁止在 `core/`、`module/` 新增 `gui.*` 导入**：无头/Android 路径已原生迁入 `core/` 与 `main.py`；`service/injection.py` 仅作旧 Android APK 过渡壳。
 3. **配置同步链**：修改 `core/config/default_config.py` 后**必须运行 `develop_tools/generate_dataclass_code.py`** 同步 `generated_user_config.py` / `generated_static_config.py`，并保持与 `baas-tauri` `sync` JSON-Pointer 兼容；前端控件或文档同步记录到 `Kiramei/baas-tauri` Issue/PR。
 4. **Android `service/` Overlay**：`baas-tauri` Android `bootstrap.py` 通过 `BAAS_SERVICE_OVERLAY_ROOT` 在 `sys.path` 前部覆写 14 个 `service/` 传输/配置/更新文件（含 `service/app.py`、`service/conf/manager.py`、`service/update/setup_schema.py`）；修改前须核对协议兼容，排障核对 APK 版本与模块 `__file__`。
 5. **编码、换行与英文注释**：统一 UTF-8，编辑既有文件**严格保留 LF/CRLF**；新增/修改的 Python 代码**注释与文档字符串统一使用英文**（仅游戏内真实 OCR 关键词字面量保留原语种），保持实现精简、不留死代码。
-6. **跨仓路线图（`roadmap/`）强制同步**：本仓 `master` 分支的 `roadmap/`（基准 `5158a79ad`）是 BAAS 全生态唯一研发路线图 Vault（禁止在其他仓库复制副本）。**每次处理问题、修复 Bug、推进里程碑或新增功能后，必须在同一任务收尾前按 `roadmap/README.md` §4–§5 原子完成 5 步同步**：更新/新增 `tasks/<id>.md`（勾选子任务、更新 `status`/`owner`/`branch`/`updated` 及真实 commit/PR/验收证据）→ 按机械公式重算受影响节点 `ready` 并校验无环/单调阶段 DAG → 同步 `02-开发看板.md` → 同步 `01-节点推进图.canvas`（节点正文、状态色、出边色及新增时的零重叠重排）→ 同步 `00-总览看板.md` 与 `03-进度总表.md`（`roadmap/` 下文本统一 UTF-8 + LF）。多 worktree 环境下先用 `git worktree list` 定位挂载 `master` 的单一 worktree 统一修改 `roadmap/`，避免跨分支冲突；本机白名单 `.git/info/exclude` 须放行 `!roadmap`，`roadmap/.gitignore` 为子目录内 Vault 瞬态隔离特例，仍严禁创建或提交仓库根 `.gitignore`；纯只读问答不触碰 `roadmap/`。
+6. **跨仓路线图（`roadmap/`）强制同步**：本仓 `master` 的 `roadmap/` 是唯一跨仓路线图 Vault（禁止复制）。**修 Bug、推进节点或新增功能后，须在同次任务按 `roadmap/README.md` §4–§5 原子完成 5 步同步**：`tasks/<id>.md` → 重算 `ready`/DAG → `02-开发看板.md` → `01-节点推进图.canvas` → `00-总览看板.md` 与 `03-进度总表.md`（UTF-8+LF）。多 worktree 用 `git worktree list` 定位 `master` 唯一写入；`.git/info/exclude` 放行 `!roadmap`（禁提交根 `.gitignore`）；纯只读问答不触碰。
 
 ---
 
 ## 4. 核心架构与任务模块规范
 
-- **核心层与资源**：`core/Baas_thread.py`（`Baas_thread`、`func_dict`、`solve()`、`to_main_page()`、`daily_config_refresh()`；常用字段 `server`/`identifier`/`ocr_language`/`ratio`/`flag_run`/`next_time`/`latest_img_array`）；`core/picture.py`（`co_detect()`）；`core/image.py` / `color.py` / `position.py`；`core/ocr/`、`core/config/`、`core/device/`、`core/scheduler.py`；`src/images/<identifier>/`、`src/rgb_feature/<identifier>.json`、`src/explore_task_data/`；无头服务入口 `main.service.py` → `service.app:app`。
+- **核心层职责边界**：`core/Baas_thread.py` 仅承担 `func_dict`、初始化编排、任务调度/恢复与 `module/` 薄门面；禁将无关实现堆回 `Baas_thread`（主页表 `core/main_page.py`、顶栏资产 `core/game_assets.py`、模拟器启停与 `then` `core/device/emulator_lifecycle.py`、分辨率/ATX `core/device/resolution.py`、OCR 语言 `core/ocr/language.py`、配置与每日刷新 `core/config/daily_refresh.py`）。其余：`core/{picture,image,color,position,scheduler}.py`、`src/{images,rgb_feature,explore_task_data}/`、入口 `main.service.py` → `service.app:app`。
+- **初始化日志对齐**：启动/初始化标题与键值统一用 `Logger.section(title)`（48 字符居中横线）和 `Logger.kv(key, value)`（20 字符键宽 + 8 字符级别列），禁止不等宽横线、零散裸输出或重复打印（业务 OCR 单行保留 `Ocr ` 前缀兼容 `tests/runner/evidence.py`）。
 - **任务契约（`module/`）**：固定签名 `implement(self: Baas_thread) -> bool` 并注册到 `func_dict`；正常完成或安全跳过返回 `True`（推进 `next_tick`），返回 `False` 将**中止整个调度器**；自定义下次延时设 `self.next_time`（秒，默认 `0`）；循环持续检查 `self.flag_run`；运行期读 `self.config`，持久化调用 `self.config_set.set(key, val)`；优先复用 `to_main_page()`、`co_detect()`、`swipe_search_target_str()`、`set_acc`/`set_auto`。
 - **严禁主动添加 `time.sleep()`**：`update_screenshot_array()` / `get_screenshot_array()` 已由 `Screenshot.ensure_interval()` 强制节流（下限 `0.3s`），禁止在截图刷新前或 OCR/图像重试循环中再额外 `sleep`；页面等待依托 `co_detect()` / `wait_loading()`，输入缓冲依托 `click(..., duration=...)` / `swipe(..., post_sleep_time=...)`。
 
@@ -57,6 +58,7 @@
 3. **紧贴裁切 + 完整词组**：四周仅留 `1–2px` 边距；文字模板须含完整词组与结尾标识（如 `总力战 ?` / `総力戦 ?`）防前缀误匹配。
 4. **命名与尺寸对齐**：3 通道 BGR PNG；模板名**禁用 `_`**（改用 `-`，`position.get_area` 用 `rsplit("_", 1)`）；宽高须与 `x_y_range/*.py` 的 `(x2 - x1, y2 - y1)` 完全一致。
 5. **五服同步与整洁**：维护 `CN`、`JP`、`Global_en-us`、`Global_zh-tw`、`Global_ko-kr`（国际服三语同步）；**严禁在 `src/images/` 留临时/备份 PNG**。
+6. **脚本化采集与到位校验**：多模态可用于**辅助分析画面**，但多步页面切换与数据采集须写脚本并复用 BAAS 现有导航原语（`to_main_page()`、`co_detect()`、既有任务跳转与无损截图），**禁止由 AI 多模态逐帧看图手动发点击指令完成导航与采集**；落盘前须以 `co_detect()` / 模板或 RGB 特征确认稳定到达目标界面（无遮罩/过渡动画），防止卡死并提升效率。
 
 ---
 
@@ -66,6 +68,7 @@
 - **坐标与色彩**：基准 `1280×720`（自动按 `ratio` 缩放）；`latest_img_array` 为 OpenCV **BGR**（`rgb_in_range` 按 R/G/B 传入）。
 - **OCR 鲁棒性**：明确 `language`、`candidates` 与 `filter_score`；关键数值做多帧采样众数或范围校验（票券兼容补偿送票 `cur > total`；时区按 `CN=UTC+8`、`JP=UTC+9`、`Global=本地时区` 折算）。
 - **OCR 二进制边界**：`BAAS_ocr_server` 与服务端协议归 `BAAS_Cpp`，本仓仅消费预编译包，不硬改协议。
+- **新增图标 / 头像 UI 标定 Debug 报告规范**（细则见 `../baas-tauri/docs/content/docs/zh/reference/auto-fight-dev.mdx`）：母库/自动标定接入新 UI 时，须在临时目录生成**严禁入库**的 `debug_report_<ui_name>.md`（红旗体检/参数/对照图/盲测表/结论）及 `01_grid_overlay.png`、`02_calib_templates_mask.png`、`03_blind_and_hard_cases.png`、`04_scroll_debug.png`（可滚 UI）与 `05_item_hsv_tier.png`（物品/装备类）。
 
 ---
 
@@ -80,6 +83,7 @@ python -m py_compile <changed_files.py>
 ```
 
 - 只读核查用 `python -m tests --plan <plan.json> --check`；实机联调涉及游戏资源（总力战券、体力、青辉石、商店等）时默认模拟战/零消耗开关（如 `BAAS_TA_PRACTICE_ONLY=1`），**未经明确许可绝不消耗不可逆资源**。
+- **`tests/` 提交准入与防堆积红线**（详见 `tests/README.md`）：**允许入库**基础设施/测试框架自测（`tests/self_tests/`）、数据安全与更新器回滚完整性（如 `tests/core/ocr/test_resource_update_integrity.py`）、`service/` 协议契约、配置/调度器不变量与无状态通用算法；**严禁入库（仅本地测）**图像模板阈值对比、硬编码 UI 坐标/弹窗顺序、单活动逻辑与一次性 PR mock 单测（统一用内联命令或临时目录本地测完即删，得分/阈值结果写入回复或 PR 说明）。
 - 保持工作区整洁（不留临时图或调试脚本）；未获明确要求禁止 `git push` 或提远程 PR。
 
 ---
@@ -95,12 +99,7 @@ python -m py_compile <changed_files.py>
 
 ## 9. 自动战斗（Auto Fight / 轴文件）跨仓库规则
 
-These rules apply to all automatic-fight workflow ("axis file" / 轴文件) work in this repository and in the related local repositories below:
-
-- `../BAAS_Cpp`
-- `.` (`blue_archive_auto_script`)
-- `../GO_BAAS`
-- `../baas-auto-fight-webui`
+Applies to all automatic-fight workflow ("axis file" / 轴文件) work across `../BAAS_Cpp`, `.`, `../GO_BAAS`, and `../baas-auto-fight-webui`.
 
 ### BAAS_Cpp Coding and Refactor Rules
 
@@ -163,11 +162,7 @@ Before changing an automatic-fight field, parser, validator, schema, or example,
 
 ### GUI Reference Boundary
 
-For automatic-fight GUI visual design and component display behavior, use the local ComfyUI checkout at `../ComfyUI` as the primary reference. Inspect its local implementation and its locally pinned frontend version before designing node appearance, sockets/handles, links, selection and hover states, canvas navigation, execution highlighting, progress, and error display.
-
-ComfyUI is a visual and interaction reference only. It does not define BAAS workflow fields, parser rules, transition semantics, or runtime behavior. Those remain governed by `BAAS_Cpp`.
-
-The ComfyUI core checkout pins its frontend package in `requirements.txt`. If detailed frontend component source is not present in the core checkout, inspect the source matching that pinned local package version rather than relying on unrelated screenshots or a different online version.
+Use the local `../ComfyUI` checkout (and its frontend version pinned in `requirements.txt`) as the primary visual/interaction reference for node appearance, sockets, links, selection/hover, canvas navigation, execution highlighting, progress, and errors. ComfyUI is visual/interaction reference only; workflow fields, parser rules, transitions, and runtime behavior remain governed by `BAAS_Cpp`.
 
 ### Agreed State-Graph Contract
 
