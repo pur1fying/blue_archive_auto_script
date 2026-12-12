@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import time
-import os
 import shutil
 import tempfile
 import zipfile
@@ -15,6 +14,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from core.utils import env_enabled
 from deploy.installer.const import GetShaMethod, get_remote_sha_methods_for_channel, normalize_update_channel
 from deploy.installer.mirrorc_update.const import MirrorCErrorCode
 from deploy.installer.mirrorc_update.mirrorc_updater import MirrorC_Updater
@@ -338,6 +338,11 @@ def _select_remote_record(
     return next((record for record in results if record.get("success") and record.get("value")), None)
 
 
+def _load_migrated_setup(setup_path: Optional[Path] = None) -> Tuple[Dict[str, Any], Path]:
+    data, path = read_setup_toml(setup_path)
+    return migrate_to_current_schema(data), path
+
+
 def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
     """
     Detect whether a newer version is available.
@@ -347,106 +352,99 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
     structured response that can be consumed by service endpoints.
     """
     try:
-        if _is_android_runtime():
-            setup_toml, path = read_setup_toml()
-            setup_toml = migrate_to_current_schema(setup_toml)
+        is_android = _is_android_runtime()
+        if is_android:
+            setup_toml, setup_path = _load_migrated_setup()
             local_version = setup_toml["general"].get("current_baas_sha", "")
-            if setup_toml["general"].get("no_update", False):
-                return {
-                    "local": local_version,
-                    "remote": local_version,
-                    "update_available": False,
-                    "skipped": True,
-                    "reason": "no_update",
-                    "channel": setup_channel(setup_toml),
-                    "method": "github",
-                }
-            channel = setup_channel(setup_toml)
+            _branch = "master"
+        else:
+            local_info, setup_toml, _branch = get_local_version()
+            setup_toml = migrate_to_current_schema(setup_toml)
+            local_version = local_info.version
+            setup_path = local_info.path
+
+        channel = setup_channel(setup_toml)
+        if setup_toml["general"].get("no_update", False):
+            return {
+                "local": local_version,
+                "remote": local_version,
+                "update_available": False,
+                "skipped": True,
+                "reason": "no_update",
+                "channel": channel,
+                "method": "github" if is_android else setup_toml["general"].get("get_remote_sha_method"),
+            }
+
+        if is_android:
             source = _github_archive_config(channel)
             success, remote_version = _github_api_get_latest_sha(source, timeout)
             if not success:
                 remote_version = None
-            return {
-                "local": local_version,
-                "remote": remote_version,
-                "update_available": bool(local_version and remote_version and local_version != remote_version),
-                "channel": channel,
-                "method": "github",
-                "setup_path": str(path),
-            }
+            selected_method = "github"
+        else:
+            setup_toml["general"]["channel"] = channel
+            repo_methods = get_remote_sha_methods_for_channel(channel)
+            method_name = setup_toml["general"].get("get_remote_sha_method", None)
+            method_names = {method.get("name") for method in repo_methods}
+            if method_name and method_name not in method_names:
+                method_name = "github"
+                setup_toml["general"]["get_remote_sha_method"] = method_name
+                write_setup_toml(setup_toml, setup_path)
+            if not method_name:
+                repo_results = test_all_repo_sha(timeout=timeout, channel=channel)
+                selected = _select_remote_record(local_version, repo_results)
+                method_name = selected.get("name") if selected else "github"
+                setup_toml["general"]["get_remote_sha_method"] = method_name
+                write_setup_toml(setup_toml, setup_path)
 
-        local_info, setup_toml, _branch = get_local_version()
-        setup_toml = migrate_to_current_schema(setup_toml)
-        if setup_toml["general"].get("no_update", False):
-            return {
-                "local": local_info.version,
-                "remote": local_info.version,
-                "update_available": False,
-                "skipped": True,
-                "reason": "no_update",
-                "channel": setup_channel(setup_toml),
-                "method": setup_toml["general"].get("get_remote_sha_method"),
-            }
-        channel = setup_channel(setup_toml)
-        setup_toml["general"]["channel"] = channel
-        repo_methods = get_remote_sha_methods_for_channel(channel)
-        method_name = setup_toml["general"].get("get_remote_sha_method", None)
-        method_names = {method.get("name") for method in repo_methods}
-        if method_name and method_name not in method_names:
-            method_name = "github"
-            setup_toml["general"]["get_remote_sha_method"] = method_name
-            write_setup_toml(setup_toml, local_info.path)
-        if not method_name:
-            repo_results = test_all_repo_sha(timeout=timeout, channel=channel)
-            selected = _select_remote_record(local_info.version, repo_results)
-            method_name = selected.get("name") if selected else "github"
-            setup_toml["general"]["get_remote_sha_method"] = method_name
-            write_setup_toml(setup_toml, local_info.path)
+            for ind, x in enumerate(repo_methods):
+                x["channel"] = channel
+                if "branch" in x:
+                    repo_methods[ind]["branch"] = _branch
 
-        for ind, x in enumerate(repo_methods):
-            x["channel"] = channel
-            if "branch" in x:
-                repo_methods[ind]["branch"] = _branch
-
-        method_config = next((x for x in repo_methods if x.get('name') == method_name), repo_methods[0])
-        repo_result = test_repo_sha(method_config, timeout=timeout)
-        if not repo_result.get("success"):
-            fallback_results = []
-            for candidate in repo_methods:
-                if candidate.get("name") == method_config.get("name"):
-                    continue
-                candidate_result = test_repo_sha(candidate, timeout=timeout)
-                fallback_results.append(candidate_result)
-                if candidate_result.get("success") and candidate_result.get("value"):
-                    method_config = candidate
-                    repo_result = candidate_result
-                    setup_toml["general"]["get_remote_sha_method"] = candidate.get("name")
-                    write_setup_toml(setup_toml, local_info.path)
-                    break
-            else:
-                selected = _select_remote_record(local_info.version, fallback_results)
-                if selected:
-                    selected_name = selected.get("name")
-                    method_config = next(
-                        (x for x in repo_methods if x.get("name") == selected_name),
-                        method_config,
-                    )
-                    repo_result = selected
-        remote_version = repo_result.get("value") if repo_result else None
+            method_config = next((x for x in repo_methods if x.get('name') == method_name), repo_methods[0])
+            repo_result = test_repo_sha(method_config, timeout=timeout)
+            if not repo_result.get("success"):
+                fallback_results = []
+                for candidate in repo_methods:
+                    if candidate.get("name") == method_config.get("name"):
+                        continue
+                    candidate_result = test_repo_sha(candidate, timeout=timeout)
+                    fallback_results.append(candidate_result)
+                    if candidate_result.get("success") and candidate_result.get("value"):
+                        method_config = candidate
+                        repo_result = candidate_result
+                        setup_toml["general"]["get_remote_sha_method"] = candidate.get("name")
+                        write_setup_toml(setup_toml, setup_path)
+                        break
+                else:
+                    selected = _select_remote_record(local_version, fallback_results)
+                    if selected:
+                        selected_name = selected.get("name")
+                        method_config = next(
+                            (x for x in repo_methods if x.get("name") == selected_name),
+                            method_config,
+                        )
+                        repo_result = selected
+            remote_version = repo_result.get("value") if repo_result else None
+            selected_method = method_config.get("name")
 
         update_available = (
-            bool(local_info.version)
+            bool(local_version)
             and bool(remote_version)
-            and local_info.version != remote_version
+            and local_version != remote_version
         )
 
-        return {
-            "local": local_info.version,
+        result = {
+            "local": local_version,
             "remote": remote_version,
             "update_available": update_available,
             "channel": channel,
-            "method": method_config.get("name"),
+            "method": selected_method,
         }
+        if is_android:
+            result["setup_path"] = str(setup_path)
+        return result
 
     except:
         import traceback
@@ -455,7 +453,7 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
 
 
 def _is_android_runtime() -> bool:
-    return os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}
+    return env_enabled("BAAS_ANDROID")
 
 
 def _github_archive_config(channel: str) -> Dict[str, Any]:
@@ -508,8 +506,7 @@ def _android_update_to_latest(
             progress(stage, payload)
 
     emit("read_setup")
-    data, path = read_setup_toml(setup_path)
-    data = migrate_to_current_schema(data)
+    data, path = _load_migrated_setup(setup_path)
     if data["general"].get("no_update", False):
         emit("skipped", reason="no_update")
         return {"status": "skipped", "reason": "no_update"}
@@ -578,8 +575,7 @@ def update_to_latest_with_progress(
         return _android_update_to_latest(setup_path, progress=progress)
     if progress:
         progress("update_start", {})
-    data, path = read_setup_toml(setup_path)
-    data = migrate_to_current_schema(data)
+    data, path = _load_migrated_setup(setup_path)
     if data["general"].get("no_update", False):
         if progress:
             progress("skipped", {"reason": "no_update"})

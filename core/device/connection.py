@@ -6,10 +6,18 @@ from adbutils import adb
 from adbutils.errors import AdbTimeout, AdbError
 
 from core.exception import RequestHumanTakeOver
-from core.utils import env_enabled
+from core.utils import android_u2_serial, env_enabled
 
 # reference : [ https://github.com/LmeSzinc/AzurLaneAutoScript/blob/master/module/device/connection.py ]
 class Connection:
+    _SERVER_TO_REGION = {
+        "官服": "CN",
+        "B服": "CN",
+        "国际服": "Global",
+        "国际服青少年": "Global",
+        "韩国ONE": "Global",
+        "日服": "JP",
+    }
 
     def __init__(self, Baas_instance, skip_package_detection=False):
         self.Baas_thread = Baas_instance
@@ -22,7 +30,7 @@ class Connection:
             self.skip_package_detection = skip_package_detection
             self.activity = None
             self.package = None
-            self.serial = os.getenv("BAAS_ANDROID_U2_SERIAL", "127.0.0.1:7912").strip() or "127.0.0.1:7912"
+            self.serial = android_u2_serial()
             self.adbIP, self.adbPort = Connection._split_serial(self.serial)
             self._is_android_device = True
             self.logger.kv("Runtime Mode", "android-embedded")
@@ -53,14 +61,10 @@ class Connection:
         server = self.config.server
         if server == "auto":
             raise RequestHumanTakeOver("Android embedded mode requires an explicit game server.")
-        if server == "官服" or server == "B服":
-            self.server = "CN"
-        elif server == "国际服" or server == "国际服青少年" or server == "韩国ONE":
-            self.server = "Global"
-        elif server == "日服":
-            self.server = "JP"
-        else:
+        region = self._SERVER_TO_REGION.get(server)
+        if region is None:
             raise RequestHumanTakeOver("Unsupported Android game server: " + str(server))
+        self.server = region
         try:
             self.package = self.static_config.package_name[server]
             self.activity = self.static_config.activity_name[server]
@@ -276,12 +280,9 @@ class Connection:
             self.auto_detect_package()
             package_exist = True
         server = self.config.server
-        if server == '官服' or server == 'B服':
-            self.server = 'CN'
-        elif server == '国际服' or server == '国际服青少年' or server == '韩国ONE':
-            self.server = 'Global'
-        elif server == '日服':
-            self.server = 'JP'
+        region = self._SERVER_TO_REGION.get(server)
+        if region is not None:
+            self.server = region
         if not package_exist:
             self.check_package_exist(server)
         self.activity = self.static_config.activity_name[server]

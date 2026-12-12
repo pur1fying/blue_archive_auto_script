@@ -15,6 +15,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from core.exception import RuntimeInitializationError
+from core.utils import android_u2_serial, env_enabled
 
 from .conf import ConfigInitializer
 from .conf import resolve_config_dir
@@ -58,7 +59,7 @@ MAX_SHA_TEST_TIMEOUT = 10.0
 
 
 def _is_android_runtime() -> bool:
-    return os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}
+    return env_enabled("BAAS_ANDROID")
 
 
 def _coerce_sha_test_timeout(timeout: Any = None) -> float:
@@ -102,7 +103,7 @@ class _AndroidDisplayResizeGuard:
 
     @staticmethod
     def _serial() -> str:
-        return os.getenv("BAAS_ANDROID_U2_SERIAL", "127.0.0.1:7912").strip() or "127.0.0.1:7912"
+        return android_u2_serial()
 
     @staticmethod
     def _shell(command: str) -> Any:
@@ -737,7 +738,7 @@ class ServiceRuntime:
         Returns:
             Initialized ScrcpyClient.
         """
-        if os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}:
+        if _is_android_runtime():
             raise RuntimeError("Remote control is disabled on Android")
         from adbutils import adb
         from core.device.connection import Connection
@@ -762,7 +763,7 @@ class ServiceRuntime:
         Returns:
             Structured success/failure payload.
         """
-        if os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}:
+        if _is_android_runtime():
             return {"status": "disabled", "config_id": config_id, "result": 1}
         loop = asyncio.get_running_loop()
         session = await self.get_session(config_id)
@@ -785,7 +786,7 @@ class ServiceRuntime:
 
     @staticmethod
     async def detect_adb() -> List[str]:
-        if os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}:
+        if _is_android_runtime():
             configured = os.getenv("BAAS_ANDROID_ADB_SERIAL", "").strip()
             candidates = [configured] if configured else []
             candidates.extend(["127.0.0.1:5555", "localhost:5555"])

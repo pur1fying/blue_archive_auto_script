@@ -19,6 +19,7 @@ from typing import Any
 import uuid
 from zipfile import BadZipFile, ZipFile
 
+from core.utils import env_enabled
 from service.conf.paths import ConfigPathError, resolve_config_dir
 
 from .errors import PluginError, require
@@ -413,7 +414,7 @@ class PluginManager:
     async def _compute(self, job: dict, package: dict, action: dict, inputs: dict, settings: dict) -> Any:
         request = json_size({"entrypoint": action["entrypoint"], "input": inputs,
                              "context": {"api_version": 1, "plugin_id": job["plugin_id"], "config_id": job["config_id"], "settings": settings}}, 131072)
-        if os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}:
+        if env_enabled("BAAS_ANDROID"):
             from .android import AndroidWorkerPool
 
             if self._android_workers is None:

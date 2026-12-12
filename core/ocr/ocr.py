@@ -179,7 +179,7 @@ class Baas_ocr:
         logger.section("Test OCR")
         for lang in language:
             path = os.path.join(
-                Client.BaasOcrClient.server_folder_path,
+                self.client.server_folder_path,
                 "resource",
                 "ocr_models",
                 "test_images",

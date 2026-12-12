@@ -12,9 +12,17 @@ from rich.markup import escape
 console = Console()
 
 
+ANDROID_DEFAULT_U2_SERIAL = "127.0.0.1:7912"
+
+
 def env_enabled(name: str) -> bool:
     """Return True when an environment flag is set to a truthy value."""
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def android_u2_serial() -> str:
+    """Return the configured local UIAutomator2 address for Android runtime."""
+    return os.getenv("BAAS_ANDROID_U2_SERIAL", ANDROID_DEFAULT_U2_SERIAL).strip() or ANDROID_DEFAULT_U2_SERIAL
 
 
 def delay(wait=1):
