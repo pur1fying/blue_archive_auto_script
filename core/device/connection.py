@@ -25,8 +25,8 @@ class Connection:
             self.serial = os.getenv("BAAS_ANDROID_U2_SERIAL", "127.0.0.1:7912").strip() or "127.0.0.1:7912"
             self.adbIP, self.adbPort = Connection._split_serial(self.serial)
             self._is_android_device = True
-            self.logger.info("Android embedded mode detected; use local uiautomator2 agent.")
-            self.logger.info(f"Serial : {self.serial}")
+            self.logger.kv("Runtime Mode", "android-embedded")
+            self.logger.kv("Serial", self.serial)
             self._resolve_configured_package()
             return
         if self.config.server in ["Steam国际服", "日服PC端"]:
@@ -66,8 +66,8 @@ class Connection:
             self.activity = self.static_config.activity_name[server]
         except KeyError as exc:
             raise RequestHumanTakeOver("Game package is not configured: " + str(server)) from exc
-        self.logger.info("Package : " + self.package)
-        self.logger.info("Server : " + self.server)
+        self.logger.kv("Package", self.package)
+        self.logger.kv("Server", self.server)
 
     def _init_android_device(self, skip_package_detection=False):
         self.activity = None
@@ -115,7 +115,7 @@ class Connection:
         if old != new:
             self.set_serial(new)
             self.logger.warning(f"Serial [ {old} ] is revised to [ {new} ]")
-        self.logger.info(f"Serial : {self.serial}")
+        self.logger.kv("Serial", self.serial)
 
     @staticmethod
     def revise_serial(serial):
@@ -152,27 +152,21 @@ class Connection:
         return port
 
     def detect_device(self):
-        self.logger.info("Detect Device")
         devices = self.list_devices()
         n_available = 0
         available = []
         unavailable = []
-        self.logger.info("Available devices are listed below, choose the one you want to run BAAS on.")
-        for i, device in enumerate(devices):
+        for device in devices:
             if device.state == 'device':
                 n_available += 1
                 available.append(device.serial)
-                self.logger.info(f"{i + 1} : [ {device.serial} ]")
             else:
                 unavailable.append(device)
 
+        self.logger.kv("Available Devices", ", ".join(available) if available else "none")
+        if unavailable:
+            self.logger.kv("Unavailable Devices", ", ".join(d.serial for d in unavailable))
         if n_available == 0:
-            self.logger.info("No available device. Please check your device connection.")
-        if len(unavailable) > 0:
-            self.logger.info("Detected but unavailable devices are listed below.")
-            for i, device in enumerate(unavailable):
-                self.logger.info(f"{i + 1} : [ {device.serial} ]")
-        if self.serial == "auto" and n_available == 0:
             self.logger.warning("No available device. Please check your device connection.")
 
         if self.serial == "auto":
@@ -231,7 +225,7 @@ class Connection:
         if not self.is_mumu_family():
             return
         res = self.adb_getprop("nemud.app_keep_alive")
-        self.logger.info(f"MuMu Keep Alive : {res}")
+        self.logger.kv("MuMu Keep Alive", res or "unset")
         if res == "" or res == "false":
             return
         if res == "true":
@@ -276,7 +270,6 @@ class Connection:
     # set self.server to ['CN', 'Global', 'JP']
     # set corresponding package
     def detect_package(self):
-        self.logger.info("Detect Package")
         server = self.config.server
         package_exist = False
         if server == "auto":
@@ -292,10 +285,9 @@ class Connection:
         if not package_exist:
             self.check_package_exist(server)
         self.activity = self.static_config.activity_name[server]
-        self.logger.info("Server : " + self.server)
+        self.logger.kv("Server", self.server)
 
     def auto_detect_package(self):
-        self.logger.info("Detect Package")
         all_available_packages = self.available_packages()
         installed_packages = self.list_packages()
         available_packages = []
@@ -321,7 +313,6 @@ class Connection:
         return all_available_packages
 
     def list_packages(self):
-        self.logger.info("List Packages")
         for _ in range(3):
             d = adb.device(self.serial)
             result = []
@@ -349,12 +340,11 @@ class Connection:
 
     def check_package_exist(self, server):
         target_package = self.static_config.package_name[server]
-        self.logger.info("Check Package [ " + target_package + " ] Exist.")
         installed_packages = self.list_packages()
         if target_package not in installed_packages:
             self.logger.error(f"Package [ {target_package} ] not found.")
             raise RequestHumanTakeOver("Package not found.")
-        self.logger.info(f"Package Found.")
+        self.logger.kv("Package", target_package)
         self.package = target_package
 
     def get_package_name(self):
@@ -411,7 +401,7 @@ class Connection:
         # Try to connect
         for _ in range(3):
             msg = adb.connect(self.serial)
-            self.logger.info(msg)
+            self.logger.kv("ADB Connect", msg.strip())
             # Connected to 127.0.0.1:59865
             # Already connected to 127.0.0.1:59865
             if 'connected' in msg:

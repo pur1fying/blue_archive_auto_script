@@ -12,7 +12,7 @@ class Main:
         self.ocr = None
         self.logger = Logger(logger_signal, jsonify=jsonify)
         self.project_dir = os.path.abspath(os.path.dirname(__file__))
-        self.logger.info(self.project_dir)
+        self.logger.kv("Project Dir", self.project_dir)
         if not lazy_data:
             self.init_all_data()
         self.threads = {}
@@ -28,7 +28,7 @@ class Main:
             self.logger.warning("Ocr Init Incomplete. Continuing because missing OCR is allowed.")
         if self.init_static_config() is False:
             raise RuntimeInitializationError("config", "Static config initialization failed")
-        self.logger.info("-- All Data Initialization Complete Script ready--")
+        self.logger.section("All Data Ready")
         return True
 
     def init_ocr(self, need_ocr_update_check=True):

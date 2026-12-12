@@ -25,12 +25,12 @@ class Control:
             method, control_cls, _ = resolve_android_local_adapters()
             self.method = method
             self.config.control_method = method
-            self.logger.info("Control method : " + self.method)
+            self.logger.kv("Control Method", self.method)
             self.control_instance = control_cls(self.connection)
             return
 
         self.method = self.config.control_method
-        self.logger.info("Control method : " + self.method)
+        self.logger.kv("Control Method", self.method)
 
         if self.Baas_instance.is_android_device:
             if self.method == "nemu":

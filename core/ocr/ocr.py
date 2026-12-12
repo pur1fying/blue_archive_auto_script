@@ -134,7 +134,7 @@ class Baas_ocr:
         self.client.config.init_url()
 
     def enable_thread_pool(self, count=4):
-        self.logger.info("Ocr Enable Thread Pool.")
+        self.logger.kv("OCR Thread Pool", count)
         response = self.client.enable_thread_pool(count=count)
         if response.status_code == 200:
             pass
@@ -143,48 +143,40 @@ class Baas_ocr:
             raise OcrInternalError("Enable Thread Pool Error: " + response.text)
 
     def create_shared_memory(self, baas, size):
-        baas.logger.info("Ocr Create Shared Memory [ " + baas.shared_memory_name + " ]")
+        baas.logger.kv("OCR Shared Memory", baas.shared_memory_name)
         self.client.create_shared_memory(baas.shared_memory_name, size)
 
     def release_shared_memory(self, name):
-        self.logger.info("Ocr Release Shared Memory [ " + name + " ]")
+        self.logger.kv("OCR Release SHM", name)
         self.client.release_shared_memory(name)
 
     def init_baas_model(self, baas, gpu_id=-1, num_thread=4, EnableCpuMemoryArena=False):
-        logger = baas.logger
-        logger.info("Ocr Init Model.")
-        logger.info("Language  : " + str(baas.ocr_language))
-        logger.info("GPU ID    : " + str(gpu_id))
-        logger.info("Num Thread: " + str(num_thread))
-        logger.info("EnableCpuMemoryArena: " + str(EnableCpuMemoryArena))
-        response = self.client.init_model([baas.ocr_language], gpu_id, num_thread, EnableCpuMemoryArena)
-        if response.status_code == 200:
-            ret_json = json.loads(response.text)
-            logger.info("Time Cost : " + str(ret_json["time"]) + "ms")
-        else:
-            self.logger.error("Init Model Error: " + response.text)
-            raise OcrInternalError("Init Model Error: " + response.text)
+        self.init_model(
+            [baas.ocr_language],
+            gpu_id=gpu_id,
+            num_thread=num_thread,
+            EnableCpuMemoryArena=EnableCpuMemoryArena,
+            _logger=baas.logger,
+        )
 
-    def init_model(self, language: list[str], gpu_id=-1, num_thread=4, EnableCpuMemoryArena=False):
-        self.logger.info("Ocr Init Model.")
-        self.logger.info("Language  : " + str(language))
-        self.logger.info("GPU ID    : " + str(gpu_id))
-        self.logger.info("Num Thread: " + str(num_thread))
-        self.logger.info("EnableCpuMemoryArena: " + str(EnableCpuMemoryArena))
+    def init_model(self, language: list[str], gpu_id=-1, num_thread=4, EnableCpuMemoryArena=False, _logger=None):
+        logger = self.logger if _logger is None else _logger
+        logger.section("Init OCR Model")
+        logger.kv("OCR Model", ", ".join(language) if isinstance(language, list) else language)
+        logger.kv("OCR GPU ID", gpu_id)
+        logger.kv("OCR Threads", num_thread)
+        logger.kv("OCR CPU Memory Arena", EnableCpuMemoryArena)
         response = self.client.init_model(language, gpu_id, num_thread, EnableCpuMemoryArena)
         if response.status_code == 200:
             ret_json = json.loads(response.text)
-            self.logger.info("Time Cost : " + str(ret_json["time"]) + "ms")
+            logger.kv("OCR Load Time", f"{ret_json['time']}ms")
         else:
-            self.logger.error("Init Model Error: " + response.text)
+            logger.error("Init Model Error: " + response.text)
             raise OcrInternalError("Init Model Error: " + response.text)
 
     def test_models(self, language: list[str], _logger=None):
-        if _logger is None:
-            logger = self.logger
-        else:
-            logger = _logger
-        logger.info("Test Ocr.")
+        logger = self.logger if _logger is None else _logger
+        logger.section("Test OCR")
         for lang in language:
             path = os.path.join(
                 Client.BaasOcrClient.server_folder_path,

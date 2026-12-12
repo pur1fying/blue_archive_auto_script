@@ -50,6 +50,9 @@ class Logger:
     Logger class for logging
     """
 
+    BANNER_WIDTH = 48
+    KV_KEY_WIDTH = 20
+
     def __init__(self, logger_signal, jsonify: bool = False):
         """
         :param logger_signal: Logger signal broadcasts log level and log message
@@ -106,13 +109,21 @@ class Logger:
         # else output log to console
         levels_color = ["#2d8cf0", "#ff9900", "#ed3f14", "#3e0480"]
         if self.logger_signal is not None:
-            self.logs += f"{levels_str[level - 1]} | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | {message}"
+            self.logs += f"{levels_str[level - 1]:<8} | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | {message}"
             self.logger_signal.emit(level, message)
         else:
             console.print(f'[{levels_color[level - 1]}]'
-                          f'{levels_str[level - 1]} |'
+                          f'{levels_str[level - 1]:<8} |'
                           f' {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} |'
                           f' {escape(message)}[/]', soft_wrap=True)
+
+    def section(self, title: str, width: int = BANNER_WIDTH) -> None:
+        """Output a centered section banner of fixed width."""
+        self.info(f" {title} ".center(width, "-"))
+
+    def kv(self, key: str, value, width: int = KV_KEY_WIDTH) -> None:
+        """Output a left-aligned key-value info line."""
+        self.info(f"{key:<{width}} : {value}")
 
     def info(self, message: str) -> None:
         """

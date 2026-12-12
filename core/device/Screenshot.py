@@ -20,21 +20,21 @@ class Screenshot:
         self.config_set = Baas_instance.get_config()
         self.config = self.config_set.config
         self.logger = Baas_instance.get_logger()
-        self.set_screenshot_interval(float(self.config.screenshot_interval))
         self.last_screenshot_time = time.time()
         self.init_screenshot_instance()
+        self.set_screenshot_interval(float(self.config.screenshot_interval))
 
     def init_screenshot_instance(self):
         if env_enabled("BAAS_ANDROID") and self.Baas_instance.is_android_device:
             method, _, screenshot_cls = resolve_android_local_adapters()
             self.method = method
             self.config.screenshot_method = method
-            self.logger.info("Screenshot method : " + self.method)
+            self.logger.kv("Screenshot Method", self.method)
             self.screenshot_instance = screenshot_cls(self.connection)
             return
 
         self.method = self.config.screenshot_method
-        self.logger.info("Screenshot method : " + self.method)
+        self.logger.kv("Screenshot Method", self.method)
 
         if self.Baas_instance.is_android_device:
             if self.method == "nemu":
@@ -70,7 +70,7 @@ class Screenshot:
         if interval < 0.3:
             self.logger.warning("screenshot_interval must be greater than 0.3")
             interval = 0.3
-        self.logger.info("screenshot_interval set to " + str(interval))
+        self.logger.kv("Screenshot Interval", f"{interval}s")
         self.screenshot_interval = interval
         return interval
 
