@@ -49,6 +49,8 @@ class FakeTelegramConfig:
         self.push_serverchan = ""
         self.push_feishu = ""
         self.push_wecom = ""
+        self.push_gotify_url = ""
+        self.push_gotify_token = ""
         self.push_telegram_bot_token = BOT_TOKEN
         self.push_telegram_chat_id = CHAT_ID
         self.push_telegram_proxy = ""

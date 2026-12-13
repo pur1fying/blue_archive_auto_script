@@ -1,5 +1,8 @@
-import requests
 import json
+from urllib.parse import urlsplit
+
+import requests
+
 from core.utils import Logger
 from core.config.generated_user_config import Config
 serverchan_url = 'https://sctapi.ftqq.com/{KEY}.send'
@@ -28,6 +31,8 @@ def push(logger: Logger, config: Config, error: str = None):
             push_feishu(logger, config.push_feishu, data)
         if config.push_wecom != '':
             push_wecom(logger, config.push_wecom, data)
+        if config.push_gotify_url and config.push_gotify_token:
+            push_gotify(logger, config.push_gotify_url, config.push_gotify_token, data)
         if (
             config.push_telegram_bot_token != ''
             and config.push_telegram_chat_id != ''
@@ -110,6 +115,45 @@ def push_wecom(logger: Logger, webhook_url: str, data: dict):
             logger.error(f"[ WeCom ] push HTTP error: {resp.status_code}")
     except Exception as e:
         logger.error(f"[ WeCom ] push exception: {type(e).__name__}; webhook=**")
+
+
+def push_gotify(logger: Logger, server_url: str, token: str, data: dict):
+    try:
+        base = server_url.strip().rstrip('/')
+        token = token.strip()
+        if not base or not token:
+            return
+        parsed = urlsplit(base)
+        if (
+            parsed.scheme not in ('http', 'https') or not parsed.hostname
+            or parsed.username is not None or '?' in base or '#' in base
+        ):
+            logger.error("[ Gotify ] invalid server URL")
+            return
+
+        # Never forward the application token to a redirect target.
+        resp = requests.post(
+            f"{base}/message",
+            headers={"X-Gotify-Key": token},
+            json={"title": data["title"], "message": data["desp"]},
+            timeout=10,
+            allow_redirects=False,
+        )
+        if not 200 <= resp.status_code < 300:
+            logger.error(f"[ Gotify ] push HTTP error: {resp.status_code}")
+            return
+        try:
+            result = resp.json()
+        except ValueError:
+            result = None
+        if not isinstance(result, dict) or type(result.get("id")) is not int:
+            logger.error("[ Gotify ] invalid message response")
+            return
+        logger.info("[ Gotify ] push success")
+    except Exception as exc:
+        # Response bodies and request errors can contain credentials.
+        logger.error(f"[ Gotify ] push exception: {type(exc).__name__}")
+
 
 def push_telegram(
     logger: Logger,

@@ -732,6 +732,13 @@
 - **description**: 飞书Webhook地址
 - **note**: [飞书Webhook文档](https://www.feishu.cn/hc/zh-CN/articles/807992406756-webhook-%E8%A7%A6%E5%8F%91%E5%99%A8)
 
+## `push_gotify_url` 和 `push_gotify_token`
+
+两个字段均为字符串，默认留空。将脚本后端可访问的 Gotify 服务器地址填入 `push_gotify_url`，可包含反向代理子路径。
+在 Gotify 的 Apps 中创建应用，将应用令牌填入 `push_gotify_token`。只有两项都填好且对应推送时机已开启时才发送。
+BAAS 向服务器地址追加 `/message`，通过 `X-Gotify-Key` 请求头传递令牌，发送 `title` 与 `message`，沿用应用默认优先级。
+详见 [Gotify 推送文档](https://gotify.net/docs/pushmsg)。
+
 ## `last_refresh_config_time`
 
 - **type** : `float`

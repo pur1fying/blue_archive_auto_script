@@ -33,8 +33,8 @@ def init_runtime_config(baas) -> bool:
         baas.config = copy.deepcopy(baas.config_set.config)
         for field in fields(baas.config):
             value = getattr(baas.config, field.name)
-            # Telegram IDs are strings; signed/large IDs must not become lossy floats.
-            if type(value) is not str or field.name == 'push_telegram_chat_id':
+            # Push credentials and chat IDs are opaque strings, even when numeric.
+            if type(value) is not str or field.name.startswith('push_'):
                 continue
             if value.isdigit():
                 setattr(baas.config, field.name, int(value))

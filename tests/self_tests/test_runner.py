@@ -162,9 +162,12 @@ class ModelTests(unittest.TestCase):
 
     def test_webhooks_and_custom_push_payloads_are_redacted(self):
         config = {"push_feishu": "https://feishu.example/hook/credential",
+                  "push_gotify_url": "https://private.example/gotify", "push_gotify_token": "private-app-key",
                   "push_serverchan": "SCT-credential", "push_json": '{"url":"https://private.example/push","headers":{"Authorization":"Bearer private-token"}}'}
-        text = "SCT-credential Bearer private-token https://private.example/push"
+        text = "SCT-credential Bearer private-token https://private.example/push https://private.example/gotify private-app-key"
         redacted = redact(text, secrets_in(config))
+        self.assertNotIn("private-app-key", redacted)
+        self.assertEqual(redact("X-Gotify-Key: private-app-key"), "X-Gotify-Key: [REDACTED]")
         self.assertNotIn("credential", redacted)
         self.assertNotIn("private-token", redacted)
         self.assertNotIn("private.example", redacted)

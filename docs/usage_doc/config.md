@@ -320,9 +320,10 @@
     - 在执行该任务后依次执行后置任务里所有任务
 
 ### 推送设置
+- **[Gotify](https://gotify.net/docs/pushmsg)** 在 Apps 中为 BAAS 创建应用，复制应用令牌。在「推送通知」中填写服务器地址（如 `https://push.example.com/gotify`，无需追加 `/message`）和应用令牌，再选择出错或完成时推送。清空任一项即可关闭 Gotify。
 - **serverchan：填写ServerChan提供的SendKey**
 - **json：填写自定义的完整地址（如```http://127.0.0.1:8081/```）**
-- **推送的json格式为:**
+- **自定义 JSON 推送的格式**
   ```{"title":"Baas Error","desp":"error..."}```
 
 
