@@ -49,6 +49,8 @@ class Config:
     push_serverchan: str
     push_feishu: str
     push_wecom: str
+    push_gotify_url: str
+    push_gotify_token: str
     push_telegram_bot_token: str
     push_telegram_chat_id: str
     push_telegram_proxy: str
