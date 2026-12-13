@@ -170,7 +170,14 @@ class BaasOcrClient(BaseBaasOcrClient):
         )
         self._android_server_thread.start()
         self.server_process = self._android_server_thread
-        self._wait_for_server(timeout=10.0, probe_timeout=(0.2, 1.0))
+        try:
+            self._wait_for_server(timeout=10.0, probe_timeout=(0.2, 1.0))
+        except Exception:
+            try:
+                self.stop_server(timeout=2)
+            except Exception:
+                pass
+            raise
 
     @staticmethod
     def _android_system_load(path: str) -> None:
@@ -178,18 +185,23 @@ class BaasOcrClient(BaseBaasOcrClient):
 
         jclass("io.github.kiramei.baas_tauri.NativeLoader").load(path)
 
-    def stop_server(self):
+    def stop_server(self, timeout=10):
         if _is_android_runtime():
             if self._android_server_lib is not None:
                 self._android_server_lib.stop_server()
             if self._android_server_thread is not None:
-                self._android_server_thread.join(timeout=10)
+                self._android_server_thread.join(timeout=timeout)
+                if self._android_server_thread.is_alive():
+                    raise RuntimeError(
+                        "Fail to stop Android OCR server: thread "
+                        f"{self._android_server_thread.name} did not exit."
+                    )
             self.server_process = None
             self._android_server_thread = None
             self._android_server_lib = None
             self._android_dependency_libs = []
             return
-        super().stop_server()
+        super().stop_server(timeout=timeout)
 
 
 __all__ = [

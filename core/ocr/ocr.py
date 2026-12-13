@@ -14,6 +14,11 @@ class Baas_ocr:
         self.client = None
         self._init_client(ocr_needed)
 
+    def close(self):
+        """Stop the OCR server child process; safe to call repeatedly."""
+        if self.client is not None:
+            self.client.stop_server()
+
     def recognize_int(self, baas, region, log_info="", filter_score=0.2, preprocess_img=None) -> int:
         res = self.get_region_res(
             baas=baas,
@@ -95,6 +100,14 @@ class Baas_ocr:
             except OSError:
                 return False
 
+    def _log_residual_server(self):
+        residual = self.client.server_process if self.client is not None else None
+        if residual is None:
+            return
+        pid = getattr(residual, "pid", None)
+        target = f"process {pid}" if pid is not None else repr(residual)
+        self.logger.warning(f"OCR server {target} could not be released.")
+
     def _init_client(self, ocr_needed):
         ocr_needed = self.unique_language(ocr_needed)
         if is_android_runtime():
@@ -103,10 +116,28 @@ class Baas_ocr:
             ocr_client_module = Client
         self.client = ocr_client_module.BaasOcrClient()
         self._detect_usable_port()
-        self.client.start_server()
-        self.enable_thread_pool(4)
-        self.init_model(ocr_needed)
-        self.test_models(ocr_needed)
+        try:
+            self.client.start_server()
+        except Exception:
+            self._log_residual_server()
+            raise
+        try:
+            self.enable_thread_pool(4)
+            self.init_model(ocr_needed)
+            self.test_models(ocr_needed)
+        except Exception:
+            # Initialization failed after the server started: release the
+            # child process so a failed OCR start cannot leave an orphaned
+            # BAAS_ocr_server holding the executable and the OCR port. The
+            # original exception always propagates unchanged.
+            try:
+                self.client.stop_server()
+            except Exception as cleanup_exc:
+                self.logger.warning(
+                    f"OCR server cleanup failed after initialization error: {cleanup_exc}"
+                )
+            self._log_residual_server()
+            raise
 
     def _detect_usable_port(self):
         port = self.client.config.port
