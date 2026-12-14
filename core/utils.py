@@ -29,8 +29,20 @@ def is_android_runtime(refresh: bool = False) -> bool:
     return _IS_ANDROID_RUNTIME
 
 
+def is_android_native_capture() -> bool:
+    """Return whether the embedded APK owns the game display and input bridge."""
+    return is_android_runtime() and env_enabled("BAAS_ANDROID_NATIVE_CAPTURE")
+
+
 def android_u2_serial() -> str:
-    """Return the configured local UIAutomator2 address for Android runtime."""
+    """Resolve the current local device endpoint, including after a UI restart."""
+    if is_android_native_capture():
+        from android_backend import native_device
+
+        # Older APKs exposed the same bridge on a fixed port without a reader.
+        read_port = getattr(native_device, "local_device_port", None)
+        if read_port is not None:
+            return f"127.0.0.1:{read_port()}"
     return os.getenv("BAAS_ANDROID_U2_SERIAL", ANDROID_DEFAULT_U2_SERIAL).strip() or ANDROID_DEFAULT_U2_SERIAL
 
 
