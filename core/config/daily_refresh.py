@@ -3,7 +3,7 @@
 import copy
 import time
 from dataclasses import fields
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 def _is_float(text: str) -> bool:
@@ -69,12 +69,8 @@ def daily_config_refresh(baas) -> None:
     now = datetime.now()
     last_refresh = datetime.fromtimestamp(baas.config.last_refresh_config_time)
     daily_reset = 4 - (baas.server in ('JP', 'Global'))
-    same_reset_day = (
-        now.year == last_refresh.year
-        and now.month == last_refresh.month
-        and now.day == last_refresh.day
-        and ((now.hour < daily_reset) == (last_refresh.hour < daily_reset))
-    )
+    reset_offset = timedelta(hours=daily_reset)
+    same_reset_day = (now - reset_offset).date() == (last_refresh - reset_offset).date()
     if same_reset_day:
         return
 

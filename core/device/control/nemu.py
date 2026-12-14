@@ -118,6 +118,8 @@ class NemuControl:
         self.nemu_client.up()
         time.sleep(0.035)
 
+    MIN_SWIPE_DURATION = 0.1
+
     def swipe(self, x1, y1, x2, y2, duration):
         points = list(insert_swipe(p0=(x1, y1), p3=(x2, y2)))
         if duration is None:
@@ -131,6 +133,10 @@ class NemuControl:
         seconds = float(duration)
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Swipe duration must be finite and non-negative.")
+        if 0 < seconds < self.MIN_SWIPE_DURATION:
+            # Windows timer ticks (~15.6ms) collapse sub-100ms multi-point swipes into ~2-3 ticks,
+            # causing ScrollRect drags to be ignored by the emulator.
+            seconds = self.MIN_SWIPE_DURATION
 
         target = (int(x2), int(y2))
         if not points:

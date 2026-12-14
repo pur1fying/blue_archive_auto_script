@@ -46,11 +46,11 @@ def implement(self):
                         create_phase(self, 3)
                 confirm_select_node(self, 1)
                 need_acc_collect = True
-                self.config.alreadyCreateTime += 1
-                self.config_set.save()
+                self.config.alreadyCreateTime = int(self.config.alreadyCreateTime) + 1
+                self.config_set.set("alreadyCreateTime", self.config.alreadyCreateTime)
                 self.logger.info("Today Total Create Times : [ " + str(self.config.alreadyCreateTime) + " ].")
                 to_manufacture_store(self)
-                if self.config.alreadyCreateTime >= self.config.createTime:
+                if int(self.config.alreadyCreateTime) >= int(self.config.createTime):
                     create_flag = False
                     need_acc_collect = False
                     break
@@ -805,6 +805,8 @@ class CreateItemCheckState:
 
 
 def swipe_item_list_get_y_diff(self, item_lines_y):
+    if not item_lines_y:
+        return 0
     max_y = item_lines_y[len(item_lines_y) - 1][0]
     y1 = max_y + 43
     y2 = max_y + 109
@@ -812,10 +814,24 @@ def swipe_item_list_get_y_diff(self, item_lines_y):
         y1 = max_y - 53
         y2 = max_y
     area = (713, y1, 1247, y2)
-    tar_img = image.screenshot_cut(self, area)
-    self.swipe(690, 511, 690, 348, duration=0.05, post_sleep_time=1)
+    list_area = (713, 145, 1247, 535)
+    before_list = image.screenshot_cut(self, list_area).copy()
+    tar_img = image.screenshot_cut(self, area).copy()
+    self.swipe(690, 511, 690, 348, duration=0.5, post_sleep_time=1)
     self.update_screenshot_array()
-    position = image.search_image_in_area(self, tar_img, area=(713 - 10, 122, 1247 + 10, 482), threshold=0.8)
+    # Keep the search bottom below y2 so a no-movement swipe matches in place (dy=0) instead of failing.
+    search_area = (713 - 10, 122, 1247 + 10, min(720, max(540, y2 + 15)))
+    position = image.search_image_in_area(self, tar_img, area=search_area, threshold=0.8)
+    if position is False:
+        after_list = image.screenshot_cut(self, list_area)
+        list_diff = color.calcTotalRGBMeanABSDiff(before_list, after_list)
+        self.logger.warning(
+            f"Create material list swipe match failed (area={area}, list_diff={list_diff:.2f})."
+        )
+        if list_diff < 2.0:
+            return 0
+        # Template scrolled past the top edge; reset last_check_y so newly visible rows are scanned.
+        return max_y
     return area[1] - position[1]
 
 
@@ -829,6 +845,7 @@ def item_recognize(self, check_state):
     temp = 0
     log_name_list = []
     log_quantity_list = []
+    quantity_updated = False
     threshold = 0.8
     for i in range(0, len(item_lines_y)):
         if item_lines_y[i][0] - check_state.last_check_y <= 10:
@@ -883,10 +900,10 @@ def item_recognize(self, check_state):
                     continue
             items[temp + j]["holding_quantity"] = holding_quantity
             self.config.create_item_holding_quantity[name] = holding_quantity
+            quantity_updated = True
             log_name_list.append(name)
             log_quantity_list.append(holding_quantity)
             item_invisible = check_state.pop_checked_item(items[temp + j])
-            self.config_set.save()
             if len(item_invisible) > 0:  # game will hide item you don't have
                 self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
                 self.logger.info("Set holding quantity to 0.")
@@ -894,6 +911,8 @@ def item_recognize(self, check_state):
                     self.config.create_item_holding_quantity[invisible_item_name] = 0
         check_state.last_check_y = y
         temp += item_lines_y[i][1]
+    if quantity_updated:
+        self.config_set.set("create_item_holding_quantity", dict(self.config.create_item_holding_quantity))
     if len(log_name_list) > 0:
         log_detect_information(self, log_name_list, "Detected Item name : ")
         log_detect_information(self, log_quantity_list, "Holding Quantity : ")
