@@ -11,10 +11,12 @@ tests pin the two guarantees that prevent that state:
    repairs the working tree instead of skipping forever.
 """
 
+import importlib.util
 import os
 import sys
 import tempfile
 import unittest
+from types import ModuleType
 from unittest import mock
 
 _ROOT = os.path.dirname(
@@ -132,6 +134,23 @@ class _LoggerStub:
         return any(
             entry[0] == level and fragment in entry[1] for entry in self.messages
         )
+
+
+class AndroidArchiveInstallTests(unittest.TestCase):
+    def test_archive_installer_works_with_reset_only_apk(self):
+        enums = ModuleType("pygit2.enums")
+        enums.ResetMode = ResetMode
+        spec = importlib.util.spec_from_file_location("android_installer", server_installer.__file__)
+        installer = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"pygit2.enums": enums}), \
+                mock.patch("core.utils._IS_ANDROID_RUNTIME", True), \
+                mock.patch("core.ocr.baas_ocr_client.android_paths._android_machine", return_value="aarch64"):
+            spec.loader.exec_module(installer)
+            self.assertEqual(installer.TARGET_BRANCH, "android-arm64-v8a")
+            logger = _LoggerStub()
+            with mock.patch.object(installer, "_install_android_prebuild") as install:
+                installer.check_git(logger)
+                install.assert_called_once_with(logger)
 
 
 class RepoFixtureMixin:

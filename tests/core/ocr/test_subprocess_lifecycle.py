@@ -371,6 +371,19 @@ class OcrSubprocessLifecycleTests(unittest.TestCase):
             any("could not be released" in msg for msg in instance.logger.warnings)
         )
 
+    def test_android_keeps_probing_after_launcher_returns(self):
+        client = android_client_module.BaasOcrClient.__new__(android_client_module.BaasOcrClient)
+        client._android_server_thread = mock.Mock()
+        client._android_server_thread.is_alive.return_value = False
+        client._android_server_lib = object()
+        client.config = mock.Mock(base_url="http://localhost")
+        with mock.patch.object(android_client_module, "_is_android_runtime", return_value=True), \
+                mock.patch.object(client_module.requests, "get", return_value=mock.Mock(status_code=404)) as probe:
+            client._wait_for_server()
+            probe.assert_called_once()
+            client._android_server_lib = None
+            self.assertFalse(client._is_server_alive())
+
     def test_android_client_stop_server_accepts_timeout(self):
         # Subclass stop_server must accept and forward timeout for API parity.
         client = android_client_module.BaasOcrClient.__new__(

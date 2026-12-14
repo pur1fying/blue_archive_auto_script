@@ -126,7 +126,9 @@ class BaasOcrClient(BaseBaasOcrClient):
 
     def _is_server_alive(self):
         if _is_android_runtime():
-            return self._android_server_thread is None or self._android_server_thread.is_alive()
+            # start_server launches a native worker. Its Python launcher can
+            # return before the first HTTP readiness probe succeeds.
+            return self._android_server_lib is not None
         return super()._is_server_alive()
 
     def start_server(self):
