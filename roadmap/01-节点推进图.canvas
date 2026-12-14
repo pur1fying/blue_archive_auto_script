@@ -126,7 +126,7 @@
     {
       "id": "node-py-headless-service-transport",
       "type": "text",
-      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移",
+      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移\n- Android 原生首帧与 OCR 就绪探测通过专项测试",
       "x": 56,
       "y": 1216,
       "width": 360,
@@ -195,7 +195,7 @@
     {
       "id": "node-tauri-client-core-v013",
       "type": "text",
-      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 交付 Desktop/Android/WebUI 基座与 WS/Pipe/SHM 传输\n- 交付插件管理页、Android 17 虚拟显示与制约赛季展示",
+      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 交付 Desktop/Android/WebUI 基座与 WS/Pipe/SHM 传输\n- 交付插件管理页、Android 17 虚拟显示与制约赛季展示\n- Android 更新进度和日志适配手机、平板",
       "x": 56,
       "y": 2172,
       "width": 360,
