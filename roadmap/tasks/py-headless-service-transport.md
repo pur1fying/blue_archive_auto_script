@@ -10,7 +10,7 @@ status: done
 priority: P0
 ready: false
 deps: []
-updated: 2026-12-14
+updated: 2026-12-15
 tags:
   - baas-roadmap
   - p0
@@ -20,8 +20,8 @@ tags:
 
 ## 当前上下文与卡点
 
-- 基于 `6eaf7a37` 的 Android 修复已在本地通过 8 项专项测试。`106c2827` 使用虚拟屏首帧初始化分辨率并跟随本地端口变化，跳过 ATX 检查和定时刷新。`cbd1c795` 让 Android OCR 安装兼容仅提供 `ResetMode` 的旧 APK，保留原生服务的 HTTP 就绪探测。
-- **代码现状**：`blue_archive_auto_script` `master` @ `26263cc13`（关键提交：`d624d0653` PR #430、`2da27c79a`/`53a8492da` Win+Linux SHM、`bb5e25850`/`9f662955d` 设备生命周期收归单 worker、`4ceb59e2a`/`1ffde3549` WebUI 配置快照同步、`d1965a225` PR #622 PyQt5 冻结与迁移提示）。
+- [PR #661](https://github.com/pur1fying/blue_archive_auto_script/pull/661) 基于 `6eaf7a37`，Android 专项测试 8 项通过。`106c2827` 使用虚拟屏首帧初始化分辨率并跟随本地端口变化，跳过 ATX 检查和定时刷新。`cbd1c795` 让 Android OCR 安装兼容仅提供 `ResetMode` 的旧 APK，保留原生服务的 HTTP 就绪探测。
+- **历史基线**：`blue_archive_auto_script` `master` @ `26263cc13`（关键提交：`d624d0653` PR #430、`2da27c79a`/`53a8492da` Win+Linux SHM、`bb5e25850`/`9f662955d` 设备生命周期收归单 worker、`4ceb59e2a`/`1ffde3549` WebUI 配置快照同步、`d1965a225` PR #622 PyQt5 冻结与迁移提示）。
 - **核心模块**：`main.service.py`、`service/{app,runtime,context,injection,android_ocr_client}.py`、`service/{api,auth,channels,conf,transport,remote,update}/`；`default_config.py` 与 `generated_{user,static}_config.py` 实测 0 字段漂移。
 
 ## 子任务清单
