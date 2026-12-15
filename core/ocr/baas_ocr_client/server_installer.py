@@ -10,7 +10,7 @@ from typing import Optional
 
 import pygit2
 import requests
-from pygit2.enums import FileStatus, ResetMode
+from pygit2.enums import ResetMode
 from deploy.installer.git_backend import (
     clone_repository, ensure_origin, fetch_and_reset_branch, install_staged_repository, remote_branch_sha,
 )
@@ -209,34 +209,25 @@ def _install_android_prebuild(logger) -> None:
     logger.info("Ocr Server Install success.")
 
 
-# Tracked-file changes that mean the working tree drifted from the recorded
-# revision. Untracked runtime data (config/, output/) and ignored paths are
-# not drift: the prebuild repository tracks only shipped files.
-_TRACKED_DRIFT_FLAGS = (
-    FileStatus.INDEX_MODIFIED,
-    FileStatus.INDEX_DELETED,
-    FileStatus.INDEX_RENAMED,
-    FileStatus.INDEX_TYPECHANGE,
-    FileStatus.WT_MODIFIED,
-    FileStatus.WT_DELETED,
-    FileStatus.WT_TYPECHANGE,
-    FileStatus.WT_RENAMED,
-    FileStatus.WT_UNREADABLE,
-    FileStatus.CONFLICTED,
-)
-_TRACKED_DRIFT_MASK = 0
-for _flag in _TRACKED_DRIFT_FLAGS:
-    _TRACKED_DRIFT_MASK |= int(_flag)
-
-
 def _has_tracked_drift(repo_path: str) -> bool:
     """Return True when tracked files differ from the recorded revision."""
+    # Android installs ZIP archives and older APKs only provide ResetMode.
+    from pygit2.enums import FileStatus
+
+    # Exclude untracked runtime data (config/, output/) and ignored paths.
+    tracked_changes = (
+        FileStatus.INDEX_MODIFIED | FileStatus.INDEX_DELETED |
+        FileStatus.INDEX_RENAMED | FileStatus.INDEX_TYPECHANGE |
+        FileStatus.WT_MODIFIED | FileStatus.WT_DELETED |
+        FileStatus.WT_TYPECHANGE | FileStatus.WT_RENAMED |
+        FileStatus.WT_UNREADABLE | FileStatus.CONFLICTED
+    )
     repo = pygit2.Repository(repo_path)
     try:
         status = repo.status()
     finally:
         repo.free()
-    return any(int(entry) & _TRACKED_DRIFT_MASK for entry in status.values())
+    return any(int(entry) & tracked_changes for entry in status.values())
 
 
 def _repair_if_drifted(manager, logger) -> bool:
