@@ -332,7 +332,7 @@ class Baas_thread:
                 if next_task:
                     self.task_finish_to_main_page = True
                     self.daily_config_refresh()
-                    if time.time() - self.last_refresh_u2_time > 10800:
+                    if not utils.is_android_native_capture() and time.time() - self.last_refresh_u2_time > 10800:
                         self.solve('refresh_uiautomator2')
                     self.genScheduleLog(next_task)
 

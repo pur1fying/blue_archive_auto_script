@@ -110,9 +110,20 @@ def _query_uiautomator2_resolution(baas):
 
 
 def _get_android_device_resolution(baas):
-    """Connect UIAutomator2, verify ATX, and return landscape device resolution."""
+    """Initialize the device client and get the landscape game resolution."""
     baas.u2_client = U2Client.get_instance(baas.serial)
     baas.u2 = baas.u2_client.get_connection()
+    if utils.is_android_native_capture():
+        # The APK supplies a compatibility client for package queries. Only the
+        # authenticated game capture is authoritative for the virtual display.
+        baas.logger.section("Check Android Virtual Display")
+        frame = baas.get_screenshot_array()
+        if frame is None or not frame.size:
+            raise RuntimeError("Android virtual display returned an empty frame")
+        baas.latest_img_array = frame
+        height, width = frame.shape[:2]
+        return width, height
+
     check_atx(baas)
     baas.last_refresh_u2_time = time.time()
     return _query_uiautomator2_resolution(baas)
