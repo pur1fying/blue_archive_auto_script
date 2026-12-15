@@ -15,7 +15,7 @@ from unittest.mock import patch
 from tests.runner.backend import ProductionBackend
 from tests.runner.evidence import Recorder
 from tests.runner.executor import Executor, cases_for
-from tests.runner.model import Job, load_plan, plan_data, SERVER_LABELS
+from tests.runner.model import Job, load_plan, plan_data, read_config, SERVER_LABELS
 from tests.runner.report import write_report, review, LEGACY_REVIEW
 from tests.runner.resources import Resources, ResourceBlocked
 from tests.support.discovery import Target
@@ -76,6 +76,25 @@ class ModelTests(unittest.TestCase):
                 load_plan({"version": 1, "jobs": [entry]}, self.root, {"lesson": ""})
         with self.assertRaises(ValueError):
             load_plan({"version": 1, "jobs": [{"config_id": "cn", "tasks": ["lesson"]}] * 2}, self.root, {"lesson": ""})
+
+    def test_oversized_integer_timeout_is_an_invalid_plan(self):
+        tasks = {"lesson": ""}
+        for data in (
+            {"version": 1, "jobs": [{"config_id": "cn", "tasks": ["lesson"], "timeout_seconds": 10**400}]},
+            {"version": 1, "jobs": [{"config_id": "cn", "tasks": ["lesson"]}], "task_timeout_seconds": 10**400},
+        ):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "positive finite number"):
+                load_plan(data, self.root, tasks)
+
+    def test_read_config_requires_a_json_object(self):
+        path = self.root / "config/cn/config.json"
+        with self.subTest(value="object"):
+            self.assertEqual(read_config(self.root, "cn"), {})
+        for value in ([], None, "text", 42):
+            with self.subTest(value=value):
+                path.write_text(json.dumps(value), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"cn: config\.json must contain a JSON object"):
+                    read_config(self.root, "cn")
 
     def test_catalog_matches_real_tasks(self):
         tasks = catalog(ROOT)
