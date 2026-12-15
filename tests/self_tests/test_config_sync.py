@@ -39,7 +39,9 @@ class ConfigSyncTests(unittest.IsolatedAsyncioTestCase):
         (other_profile / "event.json").write_text("[]", encoding="utf-8")
         await self.manager.get_snapshot("config", "other")
 
-        async def batches(*args, **kwargs):
+        async def batches(*paths, **kwargs):
+            if paths != (self.manager._config_root,):
+                return
             self.assertEqual(self.updates.get_nowait()["resource_id"], "other")  # Initial discovery.
             self.config.write_bytes(b'{"ap":')
             self.event.write_text('[{"next_tick": 20}]', encoding="utf-8")
