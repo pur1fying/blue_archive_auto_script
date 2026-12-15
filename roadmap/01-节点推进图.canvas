@@ -43,7 +43,7 @@
       "x": 0,
       "y": 188,
       "width": 1972,
-      "height": 884
+      "height": 1152
     },
     {
       "id": "node-cpp-arch-workflow-core",
@@ -85,9 +85,19 @@
       "height": 220
     },
     {
+      "id": "node-cpp-battle-recorder-tools",
+      "type": "text",
+      "text": "### [[cpp-battle-recorder-tools|自动战斗 720p 无损录制器、30 FPS 定频吐帧与截图压测套件]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (2/4)\n\n- 已落地 `BAASWaitTimer`/`BAASNpyIO`/`BAASPacedFrameStream` 与严格 720p 三模式录制及压测 CLI（16/16 CTest + 10 万帧 2ms 互通）\n- 待实机压测 `nemu`/`adb`/`scrcpy`、采集 P0 难例并落地 `baas_battle_prelabel`",
+      "x": 556,
+      "y": 1064,
+      "width": 360,
+      "height": 220,
+      "color": "5"
+    },
+    {
       "id": "node-cpp-single-binary-slim-ort",
       "type": "text",
-      "text": "### [[cpp-single-binary-slim-ort|Conan 单文件 BAAS_APP 打包、四平台 Slim ORT 与 pur1fy_dev 合流发版]]\n`P0` `@pur1fy` `BAAS_Cpp` · 进行中 (3/5)\n\n- 已完成 Conan 单文件 `BAAS_APP` 与 4 平台 Slim ORT\n- 卡点：`pur1fy_dev` 合入 `main`、升版本号并打 `v*` 发版",
+      "text": "### [[cpp-single-binary-slim-ort|Conan 单文件 BAAS_APP 打包、四平台 Slim ORT 与 pur1fy_dev 合流发版]]\n`P0` `@pur1fy` `BAAS_Cpp` · 进行中 (4/6)\n\n- 已完成单文件 `BAAS_APP`、可复用 Slim ORT 流水线与 5 语种 OCR 精简\n- 卡点：`pur1fy_dev` 合入 `main`、升版本号并打 `v*` 发版",
       "x": 1056,
       "y": 260,
       "width": 360,
@@ -119,7 +129,7 @@
       "type": "group",
       "label": "BAAS Python 后端",
       "x": 0,
-      "y": 1144,
+      "y": 1412,
       "width": 1972,
       "height": 884
     },
@@ -128,7 +138,7 @@
       "type": "text",
       "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移",
       "x": 56,
-      "y": 1216,
+      "y": 1484,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -138,7 +148,7 @@
       "type": "text",
       "text": "### [[py-plugin-api-v1|Plugin API v1 宿主运行时、Android 隔离进程与 5 个内置插件]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 交付 Plugin API v1 清单校验、配额限制与 Android 隔离进程\n- 完成 5 个内置插件迁移与 9 个 `ws_trigger` 命令接入",
       "x": 56,
-      "y": 1484,
+      "y": 1752,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -148,7 +158,7 @@
       "type": "text",
       "text": "### [[py-test-harness-ocr-catalog|任务测试工具、OCR 区域静态清单与 MuMu/Nemu 截图诊断压测]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 交付 `python -m tests` 计划执行器与 `--check` 只读核查\n- 交付 `ocr_catalog` 静态扫描、7 套自测与 Nemu 截图压测",
       "x": 56,
-      "y": 1752,
+      "y": 2020,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -158,7 +168,7 @@
       "type": "text",
       "text": "### [[py-workflows-api-events|本地轴仓库 Trigger 通道 CRUD 存储与 Contract A auto_fight_event 推送]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/3)\n\n- Trigger 通道本地轴库 CRUD 与 276 行单测已落地 (`342626c7f`)\n- 待补 `provider.py` `auto_fight_event` 转发并合流 `master`",
       "x": 556,
-      "y": 1216,
+      "y": 1484,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -168,7 +178,7 @@
       "type": "text",
       "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep` 已重写总力战三模式与调度 (`448709955`)\n- 待补 `cpp_workflow` 配置、`BAAS_APP` Runner 并合流 `master`",
       "x": 556,
-      "y": 1484,
+      "y": 1752,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -176,9 +186,9 @@
     {
       "id": "node-py-baas-cpp-path-ocr-decouple",
       "type": "text",
-      "text": "### [[py-baas-cpp-path-ocr-decouple|桌面 environment/baas_cpp 与独立 OCR 路径解耦及遗留 gui.* 桩清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 已全路径迁出 `service/injection.py` 与顶层 `gui.*` 导入并吸收 PR #641\n- 待解耦桌面 `environment/baas_cpp` 与独立 OCR 路径并对齐 `setup_schema.py`",
+      "text": "### [[py-baas-cpp-path-ocr-decouple|桌面 environment/baas_cpp 与独立 OCR 路径解耦及遗留 gui.* 桩清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 已迁出 `service/injection.py`、吸收 #641 并合入适配 #647 OCR 子进程回收\n- 待解耦桌面 `environment/baas_cpp` 与独立 OCR 路径并对齐 `setup_schema.py`",
       "x": 1056,
-      "y": 1216,
+      "y": 1484,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -188,7 +198,7 @@
       "type": "group",
       "label": "BAAS Raid 前端",
       "x": 0,
-      "y": 2100,
+      "y": 2368,
       "width": 1972,
       "height": 884
     },
@@ -197,7 +207,7 @@
       "type": "text",
       "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 交付 Desktop/Android/WebUI 基座与 WS/Pipe/SHM 传输\n- 交付插件管理页、Android 17 虚拟显示与制约赛季展示",
       "x": 56,
-      "y": 2172,
+      "y": 2440,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -207,7 +217,7 @@
       "type": "text",
       "text": "### [[tauri-autofight-workbench|AutoFight 状态图工作台、Contract A 实时覆盖与总力战轴绑定]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (5/7)\n\n- 状态图、Contract A 高亮与 Trigger 通道迁移已落地 (`4ff82ed`)\n- 待同步 `upstream/dev` (#173–#188) 并联调事件推送",
       "x": 556,
-      "y": 2172,
+      "y": 2440,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -217,7 +227,7 @@
       "type": "text",
       "text": "### [[raid-e2e-live|BAAS Raid 跨仓实机 E2E 联调、多分支合流与首版发布验收]]\n`P0` `@pur1fy` `baas-tauri` · 待开发 · 等待上游 (0/4)\n\n- 桌面与 Android 零消耗实机 E2E（模拟战 → 状态图高亮）\n- 完成三仓主力分支合流与全量跨仓无回归首版验收",
       "x": 1056,
-      "y": 2172,
+      "y": 2440,
       "width": 360,
       "height": 220,
       "color": "6"
@@ -227,7 +237,7 @@
       "type": "text",
       "text": "### [[tauri-autofight-wasm-mcp|Contract C WASM 轴编排与单写者 MCP 租约联动]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (3/4)\n\n- 已集成并校验 `baas_afw.wasm` 实时校验 (`495e5ef`/`79b66cb`)\n- 待正式 `v*` 发版刷新产物并对接 `--mcp` 热重载",
       "x": 1056,
-      "y": 2440,
+      "y": 2708,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -237,7 +247,7 @@
       "type": "text",
       "text": "### [[tauri-raid-workspace-cpp-ui|WorkspaceSwitcher Raid 入口启用与设置页双 SHA 状态展示]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (1/3)\n\n- `WorkspaceSwitcher` Raid 入口已在 `4ff82ed` 启用\n- 待设置页消费展示 `cpp_local`/`cpp_remote` 双 SHA 状态",
       "x": 1056,
-      "y": 2708,
+      "y": 2976,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -247,7 +257,7 @@
       "type": "text",
       "text": "### [[tauri-autofight-hub-market|AutoFight Hub 轴市场检索、导入与发布 UI]]\n`P2` `@pur1fy` `baas-tauri` · 进行中 (1/3)\n\n- Hub 客户端、面板与单测已同步更新 (`11341a3`..`4ff82ed`)\n- 待接入 `GO_BAAS` 生成类型并完成端到端联调",
       "x": 1556,
-      "y": 2172,
+      "y": 2440,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -257,7 +267,7 @@
       "type": "group",
       "label": "tauri 更新器 & 文档站",
       "x": 0,
-      "y": 3056,
+      "y": 3324,
       "width": 1972,
       "height": 616
     },
@@ -266,7 +276,7 @@
       "type": "text",
       "text": "### [[tauri-updater-baasx-core|Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 交付 `backend_source.rs` 统一更新源与托管进程退出校验\n- 发布 `baasx-cli 0.1.8` 及多平台安装包 / Docker ARM64",
       "x": 56,
-      "y": 3128,
+      "y": 3396,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -276,7 +286,7 @@
       "type": "text",
       "text": "### [[baas-wiki-infra-batch1|baas.wiki Fumadocs 文档站基建、源审计与首批旧站迁移]]\n`P1` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 建成 Next.js 16 + Fumadocs 中英文档站与 70+ 源审计脚本\n- 完成首批旧站迁移、重定向与 v0.0.13 / `baasx-cli` 文档",
       "x": 56,
-      "y": 3396,
+      "y": 3664,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -286,7 +296,7 @@
       "type": "text",
       "text": "### [[tauri-updater-cpp-dual-sha|BAAS_Cpp 预编译迁至 environment/baas_cpp、双 SHA 检查与 MirrorC 适配]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (2/4)\n\n- 已实现 `environment/baas_cpp` 迁移、双 SHA 与 MirrorC\n- P0 冲突消解：合入 `upstream/dev` 重构并跑通 `cargo test`",
       "x": 556,
-      "y": 3128,
+      "y": 3396,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -296,7 +306,7 @@
       "type": "text",
       "text": "### [[tauri-android-service-overlay|Android 14 文件 service/ Overlay 与 AutoFight 路由/事件同步]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (2/4)\n\n- 已实现 14 文件 overlay 与 `workflows_router`/事件同步\n- 待补 `test_android_bootstrap_preserve.py` 与 APK 实机验收",
       "x": 556,
-      "y": 3396,
+      "y": 3664,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -306,7 +316,7 @@
       "type": "text",
       "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (1/4)\n\n- 已补总力战/C++/模板红线/图标标定 Debug 规范与 `roadmap/` 中英文档，待合流 `dev`\n- 待补双 SHA 更新器文档并重写迁移 14 篇旧轴文档",
       "x": 1056,
-      "y": 3128,
+      "y": 3396,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -316,7 +326,7 @@
       "type": "group",
       "label": "GO BAAS 服务端",
       "x": 0,
-      "y": 3744,
+      "y": 4012,
       "width": 1972,
       "height": 884
     },
@@ -325,7 +335,7 @@
       "type": "text",
       "text": "### [[go-baas-openapi-persistence|GO_BAAS 版本化 OpenAPI 契约与无损轴仓库持久化（草稿/发布版本/导入导出）]]\n`P1` `@pur1fy` `GO_BAAS` · 进行中 (2/3)\n\n- v1 OpenAPI、无损存储与部署套件已落地 (`8ad251c`..`b8bf34f`)\n- 待生成前端 API 类型并合流 `main`",
       "x": 1556,
-      "y": 3816,
+      "y": 4084,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -335,7 +345,7 @@
       "type": "text",
       "text": "### [[go-baas-validator-cli-to-cgo|GO_BAAS 轴校验层接入（首期 baas_workflow_check CLI → 远期 CGO 静态链接）]]\n`P1` `@pur1fy` `GO_BAAS` · 进行中 (1/2)\n\n- 首期 `baas_workflow_check` CLI 与 5 服 live E2E 已通过 (`d7c889e`)\n- 远期切换 CGO 静态链接实现零 IPC 单二进制校验",
       "x": 1556,
-      "y": 4084,
+      "y": 4352,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -345,7 +355,7 @@
       "type": "text",
       "text": "### [[go-baas-runtime-orchestration|GO_BAAS BAAS 实例编排、Contract A 事件协议中继与 MCP 客户端启动器]]\n`P2` `@pur1fy` `GO_BAAS` · 待开发 · 等待上游 (0/2)\n\n- 定义版本化实例编排协议，中继 Contract A 实时高亮事件\n- 按需封装 `BAAS_APP --mcp` 代理（不持有校验权威）",
       "x": 1556,
-      "y": 4352,
+      "y": 4620,
       "width": 360,
       "height": 220,
       "color": "6"
@@ -355,7 +365,7 @@
       "type": "group",
       "label": "日常/活动 & 附属资产",
       "x": 0,
-      "y": 4700,
+      "y": 4968,
       "width": 1972,
       "height": 1152
     },
@@ -364,7 +374,7 @@
       "type": "text",
       "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配",
       "x": 56,
-      "y": 4772,
+      "y": 5040,
       "width": 360,
       "height": 220,
       "color": "4"
@@ -372,17 +382,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/5)\n\n- 已修 CN 演习左卡偏移/Shooting-lock 并通过实机单测\n- 待补 Global 繁/韩总力战、活动回顾其余 4 服与尺寸偏差",
-      "x": 556,
-      "y": 4772,
-      "width": 360,
-      "height": 220,
-      "color": "5"
-    },
-    {
-      "id": "node-py-open-pr-daily-bugfixes",
-      "type": "text",
-      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 国际服 Android 全 DPI `main_page_news` 多尺度适配已提交 `2180fe8a9`（取代 #631/#649）\n- 待审阅合入 `pr/642` 并清理过期 worktree / 废弃分支",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/5)\n\n- 已修 CN 演习左卡并补齐 5 服活动回顾锁关/切换模板\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
       "x": 556,
       "y": 5040,
       "width": 360,
@@ -390,11 +390,21 @@
       "color": "5"
     },
     {
-      "id": "node-py-event-recap-story-merge",
+      "id": "node-py-open-pr-daily-bugfixes",
       "type": "text",
-      "text": "### [[py-event-recap-story-merge|5 服活动剧情回顾自动化（event_recap_story）合流 master 与前端/插件入口对接]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-fight` 已含锁定关/双活动切换与单测 (`fdead69c7`)\n- 待合入 `master` 并对接插件或前端入口",
+      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/4)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642` 并清理过期 worktree / 废弃分支",
       "x": 556,
       "y": 5308,
+      "width": 360,
+      "height": 220,
+      "color": "5"
+    },
+    {
+      "id": "node-py-event-recap-story-merge",
+      "type": "text",
+      "text": "### [[py-event-recap-story-merge|5 服活动剧情回顾自动化（event_recap_story）合流 master 与前端/插件入口对接]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 5 服锁关/双活动切换实截模板与 58/58 核心单测已齐备\n- 待合入 `master` 并对接插件或前端入口",
+      "x": 556,
+      "y": 5576,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -404,7 +414,7 @@
       "type": "text",
       "text": "### [[webui-autofight-migration-ref|baas-auto-fight-webui 独立轴工作台（冻结保留，功能迁入 baas-tauri BAAS Raid）]]\n`P2` `@pur1fy` `baas-auto-fight-webui` · 挂起 (1/3)\n\n- 独立前端原型已冻结留档，核心能力已迁入 BAAS Raid\n- 仅保留只读参考，待清理本机脏文件及迁移后归档旧校验",
       "x": 556,
-      "y": 5576,
+      "y": 5844,
       "width": 360,
       "height": 220
     },
@@ -413,7 +423,7 @@
       "type": "text",
       "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
       "x": 1056,
-      "y": 4772,
+      "y": 5040,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -423,7 +433,7 @@
       "type": "group",
       "label": "AI 模型与数据（YOLO / OCR）",
       "x": 0,
-      "y": 5924,
+      "y": 6192,
       "width": 1972,
       "height": 884
     },
@@ -432,7 +442,7 @@
       "type": "text",
       "text": "### [[yolo-character-detection-dataset|YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集]]\n`P1` `@pur1fy` `BlueArchive-YOLO-CharacterDetection-dataset` · 待开发 · 已就绪 (0/3)\n\n- 仅 YOLO（OCR 暂不建数据集）：扩充新学生/Boss 与特效难例\n- 会话级防泄漏切分、`data.yaml` 兼容治理与黄金评测集冻结",
       "x": 56,
-      "y": 5996,
+      "y": 6264,
       "width": 360,
       "height": 220,
       "color": "3"
@@ -442,7 +452,7 @@
       "type": "text",
       "text": "### [[ai-yolo-train-rect-input|YOLO 模型迭代训练（架构升级、16:9 矩形输入与 QAT 预研）]]\n`P1` `@pur1fy` `BAAS_Cpp` · 待开发 · 等待上游 (0/3)\n\n- 对比 YOLOv8/11 与单模型/Boss 分域，导出 `640×384` 矩形输入\n- 预研 QAT 量化保底配方并校验 `generate_resources.py` 兼容",
       "x": 556,
-      "y": 5996,
+      "y": 6264,
       "width": 360,
       "height": 220,
       "color": "6"
@@ -450,9 +460,9 @@
     {
       "id": "node-ai-ocr-upgrade-fast-path",
       "type": "text",
-      "text": "### [[ai-ocr-upgrade-fast-path|OCR 现成模型升级（PP-OCRv4/v5）与战斗数字直连单行 Rec 快速通道]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (3/6)\n\n- 已移除 `AngleNet`/`cls` + 线程安全懒加载 `DbNet`/`only_rec`（16/16 CTest，冷启动 `-36%–38%`）\n- 19 模型 ORT `1.22.1` 基准与 CTC 裁剪完成；待拍板切权重、Slim ORT 重建与 GPU 抖动治理",
+      "text": "### [[ai-ocr-upgrade-fast-path|OCR 现成模型升级（PP-OCRv4/v5）与战斗数字直连单行 Rec 快速通道]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (4/6)\n\n- **Scheme M + 1A (`ocr_models-v2.0.0` `30.98 MiB`) + `ORT 1.32.0-slim1`** 四端发版收口，CPU 单包 `75.33 MiB` / 16/16 CTest & CUDA 实测全过\n- 待收尾 `BossHealth` 降宽与 GPU cuDNN 单槽缓存抖动治理",
       "x": 556,
-      "y": 6264,
+      "y": 6532,
       "width": 360,
       "height": 220,
       "color": "5"
@@ -462,7 +472,7 @@
       "type": "text",
       "text": "### [[ai-ort-inference-runtime-opt|ORT 推理运行时调优（全局线程池 / CUDA cuDNN 修复 / 前后处理向量化与 Bug 清理）]]\n`P1` `@pur1fy` `BAAS_Cpp` · 待开发 · 已就绪 (0/4)\n\n- 修复 CUDA `OrtCudnnConvAlgoSearchDefault` 65× 劣化并切全局线程池 `spin=0`\n- 向量化 YOLO/OCR 前后处理并清 `CrnnNet` 双 flip/截断与 `DbNet` 双拷贝",
       "x": 556,
-      "y": 6532,
+      "y": 6800,
       "width": 360,
       "height": 220,
       "color": "3"
@@ -470,19 +480,19 @@
     {
       "id": "node-ai-model-quantization-slim-ort",
       "type": "text",
-      "text": "### [[ai-model-quantization-slim-ort|YOLO/OCR 模型量化（INT8·FP16）与 Slim ORT 算子/引擎适配]]\n`P1` `@pur1fy` `BAAS_Cpp` · 待开发 · 等待上游 (0/4)\n\n- YOLO/OCR INT8·FP16 量化，更新算子清单并评估升上游 ORT 版本\n- 改造 `BAAS_yolo.cpp` 矩形/非 CUDA FP16 与 `OrtSessionRunner` 多端 EP",
+      "text": "### [[ai-model-quantization-slim-ort|YOLO/OCR 模型量化（INT8·FP16）与 Slim ORT 算子/引擎适配]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (1/4)\n\n- **Scheme M + 1A (`MatMul-U8`) + `1.32.0-slim1`** 四平台发版/三层 CI 缓存与 Conan 切换（`3ab53be`）全过\n- 后续推进 YOLO INT8 量化、`int8_t` 算子重扫与多端 EP",
       "x": 1056,
-      "y": 5996,
+      "y": 6264,
       "width": 360,
       "height": 220,
-      "color": "6"
+      "color": "5"
     },
     {
       "id": "node-ai-model-release-bench-loop",
       "type": "text",
       "text": "### [[ai-model-release-bench-loop|BAAS_resource 模型发版锁、契约联动与跨平台精度/延迟基准回归]]\n`P2` `@pur1fy` `BAAS_Cpp` · 待开发 · 等待上游 (0/3)\n\n- 建发版流水线更新 `BAAS_resource` Model Card 与 `resources.lock.json`\n- 接入 4 平台延迟/内存/精度门禁并远期预研技能槽分类器",
       "x": 1556,
-      "y": 5996,
+      "y": 6264,
       "width": 360,
       "height": 220,
       "color": "6"
@@ -1079,6 +1089,15 @@
       "fromNode": "node-cpp-arch-workflow-core",
       "fromSide": "right",
       "toNode": "node-ai-ort-inference-runtime-opt",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "color": "4"
+    },
+    {
+      "id": "edge-cpp-arch-workflow-core-to-cpp-battle-recorder-tools",
+      "fromNode": "node-cpp-arch-workflow-core",
+      "fromSide": "right",
+      "toNode": "node-cpp-battle-recorder-tools",
       "toSide": "left",
       "toEnd": "arrow",
       "color": "4"
