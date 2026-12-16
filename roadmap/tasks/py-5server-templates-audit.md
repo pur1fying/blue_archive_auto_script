@@ -10,7 +10,7 @@ status: in_progress
 priority: P0
 ready: true
 deps: []
-updated: 2026-12-11
+updated: 2026-12-16
 tags:
   - baas-roadmap
   - p0
@@ -34,6 +34,7 @@ tags:
 - [ ] **[P1 实机采集]** 休赛期补采 `CN`/`Global_{en-us,zh-tw,ko-kr}` 的 `final_restriction_rls/state-close.png` 以启用全服自动下次开放时间调度
 - [ ] **[P1 实机采集]** 补齐 `Global_{en-us,ko-kr}` 新版 `main_page/news.png`、`Global_ko-kr` `purchase_ap/notice.png` & `main_page/net-work-unstable.png`、`Global_{zh-tw,ko-kr}` 演习扫荡缺口（及按需补采 `JP` 演习与非 JP 服通行证）
 - [ ] **[P2 资产体检]** 修复非 `create/` 高风险 `x_y_range` 尺寸不匹配（`Global_ko-kr` 3 处、`Global_zh-tw` 2 处）并逐步清理 5 服 `create/` 尺寸偏差
+- [x] **[CN 行动点弹窗坐标修正]** 国服 `src/images/CN/x_y_range/purchase_ap.py` 两处 y `151,182` → `159,190`（1280 空间，下移 8px）；1920×1080 实机截图 TM_CCOEFF_NORMED 相似度 0.4394 → 0.9890（峰值 dy=+8），修复体力不足时「购买行动点」弹窗认不出导致的 600s 超时与整队列中止（PR #664）
 
 ## 关联节点
 

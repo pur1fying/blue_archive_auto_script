@@ -382,7 +382,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/5)\n\n- 已修 CN 演习左卡并补齐 5 服活动回顾锁关/切换模板\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/6)\n\n- 已修 CN 演习左卡、补齐 5 服活动回顾锁关/切换模板与行动点弹窗坐标\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
       "x": 556,
       "y": 5040,
       "width": 360,
