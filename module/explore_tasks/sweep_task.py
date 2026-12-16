@@ -83,6 +83,31 @@ def sweep_normal_task(self: Baas_thread):
     self.to_main_page(skip_first_screenshot=True)
     current_ap = self.get_ap(True)
     tasklist = deepcopy(self.config.unfinished_normal_tasks)
+    if not tasklist:
+        # unfinished_normal_tasks 只在每日 4:00 边界刷新一次：凌晨档扫完后清单为空，
+        # 之后（如 16:00）再触发普通关清体力时会直接空跑。清单为空时按 mainlinePriority 重新生成。
+        try:
+            raw_priority = self.config.mainlinePriority
+            if isinstance(raw_priority, str):
+                raw_priority = raw_priority.split(',')
+            regenerated = []
+            for entry in (raw_priority or []):
+                entry = str(entry).strip()
+                if not entry:
+                    continue
+                try:
+                    regenerated.append(read_task(entry, True))
+                except Exception as exc:
+                    self.logger.error(str(exc))
+            self.config.unfinished_normal_tasks = regenerated
+            try:
+                self.config_set.set('unfinished_normal_tasks', regenerated)
+            except Exception:
+                pass
+        except Exception as exc:
+            self.logger.warning(f"regenerate unfinished_normal_tasks failed: {exc}")
+        tasklist = deepcopy(self.config.unfinished_normal_tasks)
+        self.logger.info(f"unfinished_normal_tasks is empty, regenerated from mainlinePriority: {tasklist}")
     print_task_list(self, tasklist, "Sweeping NORMAL task list", True)
     for i in range(len(tasklist)):
         task = tasklist[i]
