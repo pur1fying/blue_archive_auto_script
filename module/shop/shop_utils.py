@@ -98,6 +98,7 @@ def buy(self, buy_list, shop_type="common_shop"):
     count = 0
     while last_checked_idx < length:
         count += 1
+        prev_checked_idx = last_checked_idx
         items, item_lines_y = get_item_position(self, shop_type)
         for i in range(1, len(item_lines_y)):
             if item_lines_y[i - 1][1] < item_lines_y[i][1]:
@@ -128,6 +129,11 @@ def buy(self, buy_list, shop_type="common_shop"):
             self.logger.info("All Required Items Bought.")
             break
         if last_checked_idx >= length:
+            break
+        # 列表已滑到底或目标商品不在本次刷新时，last_checked_y 不再下移，
+        # 所有行都会被判为“已检查过”、索引不再前进 -> 无限滑动。无进展就结束扫描。
+        if last_checked_idx == prev_checked_idx:
+            self.logger.warning(f"No scan progress ({last_checked_idx}/{length}), shop list exhausted, stop scanning.")
             break
         last_checked_y -= swipe_get_y_diff(self, item_lines_y)
 
