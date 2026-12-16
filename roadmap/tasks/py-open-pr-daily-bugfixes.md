@@ -11,7 +11,7 @@ priority: P1
 ready: false
 deps:
   - "[[py-5server-templates-audit]]"
-updated: 2026-12-15
+updated: 2026-12-16
 tags:
   - baas-roadmap
   - p1
@@ -33,6 +33,7 @@ tags:
 - [x] 完成国际服 Android 全 DPI `main_page_news` 多尺度 `home` 适配并提交 `master`（`2180fe8a9`，替代单一 DPI 的 `pr/631` 与 `pr/649`）
 - [x] 修复制造模块滑动识别崩溃（`NemuControl.swipe` 最小步进下限 + `swipe_item_list_get_y_diff` 检索区间/兜底）及 `alreadyCreateTime` / 持仓持久化与跨零点误重置（`9f5d1a4c4`，CN 实机 + `tests/core` 50/50）
 - [ ] 确认处置 `master` 上 2 个预存未提交文件删除，移除已合入的历史 worktree `pur1fying-literate-engine` 及废弃 `pr/*` 分支
+- [ ] 复核并合入社区 PR #665（`sweep_normal_task` 空清单时按 `mainlinePriority` 重新生成；仅在 `solve()` 首轮尝试生成，恢复重试不重复消耗体力）
 
 ## 关联节点
 

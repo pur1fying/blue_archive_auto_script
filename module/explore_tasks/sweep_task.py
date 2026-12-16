@@ -83,9 +83,12 @@ def sweep_normal_task(self: Baas_thread):
     self.to_main_page(skip_first_screenshot=True)
     current_ap = self.get_ap(True)
     tasklist = deepcopy(self.config.unfinished_normal_tasks)
-    if not tasklist:
-        # unfinished_normal_tasks 只在每日 4:00 边界刷新一次：凌晨档扫完后清单为空，
-        # 之后（如 16:00）再触发普通关清体力时会直接空跑。清单为空时按 mainlinePriority 重新生成。
+    if not tasklist and getattr(self, '_solve_attempt', 0) == 0:
+        # unfinished_normal_tasks is refreshed only at the 04:00 day boundary. After the
+        # morning sweep empties it, a later trigger (e.g. 16:00) would return without
+        # spending AP, so rebuild the queue from mainlinePriority. Only the first attempt
+        # of a solve() call may regenerate: a recovery retry of the same execution must
+        # not rebuild an already-finished queue and spend AP again.
         try:
             raw_priority = self.config.mainlinePriority
             if isinstance(raw_priority, str):
