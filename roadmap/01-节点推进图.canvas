@@ -392,7 +392,7 @@
     {
       "id": "node-py-open-pr-daily-bugfixes",
       "type": "text",
-      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/5)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
+      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (3/6)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）、社区 PR #666（商店扫描无进展退出）并清理过期 worktree / 废弃分支",
       "x": 556,
       "y": 5308,
       "width": 360,

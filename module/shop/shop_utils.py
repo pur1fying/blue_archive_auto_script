@@ -130,11 +130,21 @@ def buy(self, buy_list, shop_type="common_shop"):
             break
         if last_checked_idx >= length:
             break
-        # 列表已滑到底或目标商品不在本次刷新时，last_checked_y 不再下移，
-        # 所有行都会被判为“已检查过”、索引不再前进 -> 无限滑动。无进展就结束扫描。
+        # No recognized row advanced last_checked_idx. The next row may simply be
+        # outside the detection window, so swipe once more and stop only when the
+        # shop area really stopped changing (list bottom reached).
         if last_checked_idx == prev_checked_idx:
-            self.logger.warning(f"No scan progress ({last_checked_idx}/{length}), shop list exhausted, stop scanning.")
-            break
+            if not image.swipe_and_check_changed(
+                self, 616, 594, 616, 447,
+                area=(0, 120, 1280, 600),
+                duration=0.05 if self.is_android_device else 0.5,
+                post_sleep_time=1,
+            ):
+                self.logger.warning(
+                    f"No scan progress ({last_checked_idx}/{length}), shop list exhausted, stop scanning."
+                )
+                break
+            continue
         last_checked_y -= swipe_get_y_diff(self, item_lines_y)
 
 def get_item_position(self, shop_type="common_shop"):

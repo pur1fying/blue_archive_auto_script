@@ -34,6 +34,7 @@ tags:
 - [x] 修复制造模块滑动识别崩溃（`NemuControl.swipe` 最小步进下限 + `swipe_item_list_get_y_diff` 检索区间/兜底）及 `alreadyCreateTime` / 持仓持久化与跨零点误重置（`9f5d1a4c4`，CN 实机 + `tests/core` 50/50）
 - [ ] 确认处置 `master` 上 2 个预存未提交文件删除，移除已合入的历史 worktree `pur1fying-literate-engine` 及废弃 `pr/*` 分支
 - [ ] 复核并合入社区 PR #665（`sweep_normal_task` 空清单时按 `mainlinePriority` 重新生成；仅在 `solve()` 首轮尝试生成，恢复重试不重复消耗体力）
+- [ ] 复核并合入社区 PR #666（商店 `buy()` 列表滑到底时用 `image.swipe_and_check_changed` 确认无变化再退出，修复无进展时的无限滑动）
 
 ## 关联节点
 
