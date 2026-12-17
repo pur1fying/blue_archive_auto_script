@@ -219,11 +219,21 @@ def to_total_assault(self, skip_first_screenshot):
         'Global': (922, 447),
         'JP': (879, 441),
     }
+    battleLostConfirmLocation = {
+        'CN': (640, 636),
+        'Global': (772, 659),
+        'JP': (640, 636),
+    }
+    roomInfoCloseLocation = {
+        'CN': (1123, 168),
+        'Global': (1151, 136),
+        'JP': (1123, 168),
+    }
     img_possibles = {
         "main_page_bus": totalAssaultIconLocation[self.server],
-        "total_assault_battle-lost-confirm": (640, 636),
+        "total_assault_battle-lost-confirm": battleLostConfirmLocation[self.server],
         "total_assault_battle-win-confirm": (1144, 649),
-        "total_assault_room-info": (1123, 168),
+        "total_assault_room-info": roomInfoCloseLocation[self.server],
         'total_assault_inadequate-ticket': (886, 162),
         'total_assault_edit-force': (62, 38),
         'total_assault_total-assault-result': (640, 568),
