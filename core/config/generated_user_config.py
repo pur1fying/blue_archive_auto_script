@@ -97,8 +97,10 @@ class Config:
     final_restriction_rls_employ_formation_copy_clear_unit_max_unavailable_student_count: int
     final_restriction_rls_employ_formation_copy_clear_unit_max_refresh_count: int
     TacticalChallengeShopList: list
+    TacticalChallengeShopCatalog: list
     CommonShopRefreshTime: str
     CommonShopList: list
+    CommonShopCatalog: list
     clear_friend_white_list: list
     clear_friend_level_limit: int
     clear_friend_last_login_time_days: int
