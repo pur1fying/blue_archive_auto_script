@@ -21,8 +21,8 @@ def implement(self):
     if left_create_times <= 0:
         create_flag = False
         use_acceleration_ticket = False
-    status = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
-    while self.flag_run and create_flag:
+    status, use_acceleration_ticket = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
+    while self.flag_run and create_flag and status:
         if status == ["unfinished", "unfinished", "unfinished"] and (not use_acceleration_ticket):
             self.logger.info("-- Stop Crafting --")
             break
@@ -53,10 +53,14 @@ def implement(self):
                 if int(self.config.alreadyCreateTime) >= int(self.config.createTime):
                     create_flag = False
                     need_acc_collect = False
+                    status = check_crafting_list_status(self)
                     break
         if need_acc_collect:
-            status = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
-    get_next_execute_time(self, status)
+            status, use_acceleration_ticket = receive_objects_and_check_crafting_list_status(
+                self, use_acceleration_ticket
+            )
+    if status and self.flag_run:
+        get_next_execute_time(self, status)
     return True
 
 
@@ -292,13 +296,23 @@ def receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket
         status = check_crafting_list_status(self)
         self.logger.info("Crafting List Status: " + str(status))
         if ("unfinished" in status and use_acceleration_ticket) or "finished" in status:
-            collect(self, status, use_acceleration_ticket)
+            use_acceleration_ticket = collect(self, status, use_acceleration_ticket)
         elif "empty" in status or status.count("unfinished") == 3:
-            return status
+            return status, use_acceleration_ticket
         else:
             ret = to_manufacture_store(self)
             if ret.startswith("create_phase"):
                 solve_unfinished_create(self, ret)
+    return None, use_acceleration_ticket
+
+
+def dismiss_insufficient_ticket_notice(self):
+    """Close the shortage popup (and any underlying confirm dialog) back to the crafting list."""
+    img_possibles = {
+        "create_insufficient-acceleration-ticket-notice": (640, 506),
+        "create_complete-instantly": (514, 516),
+    }
+    picture.co_detect(self, None, None, "create_crafting-list", img_possibles, True)
 
 
 def collect(self, status, use_acceleration_ticket):
@@ -310,16 +324,28 @@ def collect(self, status, use_acceleration_ticket):
         img_possibles = {"create_crafting-list": (1126, 617)}
         img_ends = [
             "create_complete-instantly",
-            "create_collect-all-rewards-grey"
+            "create_insufficient-acceleration-ticket-notice",
+            "create_collect-all-rewards-grey",
         ]
         ret = picture.co_detect(self, None, None, img_ends, img_possibles, True)
         if ret == "create_collect-all-rewards-grey":
             self.logger.info("Reward All Collected.")
-            return
+            return "unfinished" not in check_crafting_list_status(self)
+        if ret == "create_insufficient-acceleration-ticket-notice":
+            self.logger.warning("Insufficient acceleration tickets. Wait for crafting to finish normally.")
+            dismiss_insufficient_ticket_notice(self)
+            return False
         img_possibles = {"create_complete-instantly": (766, 516)}
-        img_ends = "create_crafting-list"
-        picture.co_detect(self, None, None, img_ends, img_possibles, True)
-    return
+        img_ends = [
+            "create_insufficient-acceleration-ticket-notice",
+            "create_crafting-list",
+        ]
+        ret = picture.co_detect(self, None, None, img_ends, img_possibles, True)
+        if ret == "create_insufficient-acceleration-ticket-notice":
+            self.logger.warning("Insufficient acceleration tickets. Wait for crafting to finish normally.")
+            dismiss_insufficient_ticket_notice(self)
+            return False
+    return use_acceleration_ticket
 
 
 def check_create_availability(self):
@@ -490,13 +516,10 @@ def get_next_execute_time(self, status):
                 log_info=f"Item {i + 1} Left Time",
                 candidates="0123456789:"
             )
-            if res.count(":") != 2:
+            if not res or not re.fullmatch(r"\d+:[0-5]?\d:[0-5]?\d", res):
                 continue
-            res = res.split(":")
-            for j in range(0, len(res)):
-                if res[j][0] == "0":
-                    res[j] = res[j][1:]
-            time_deltas.append(int(res[0]) * 3600 + int(res[1]) * 60 + int(res[2]))
+            hours, minutes, seconds = map(int, res.split(":"))
+            time_deltas.append(hours * 3600 + minutes * 60 + seconds)
     if time_deltas:
         self.next_time = min(time_deltas)
 

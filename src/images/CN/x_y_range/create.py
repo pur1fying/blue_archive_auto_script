@@ -20,6 +20,7 @@ x_y_range = {
     'point-up': (1222, 90, 1246, 117),
     'point-down': (1222, 90, 1246, 117),
     'complete-instantly': (534, 252, 728, 287),
+    'insufficient-acceleration-ticket-notice': (534, 255, 730, 285),
     'collect-all-rewards-grey': (1056, 598, 1184, 645),
 
     'sort-menu': (101, 196, 190, 226),
