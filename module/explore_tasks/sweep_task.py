@@ -83,6 +83,34 @@ def sweep_normal_task(self: Baas_thread):
     self.to_main_page(skip_first_screenshot=True)
     current_ap = self.get_ap(True)
     tasklist = deepcopy(self.config.unfinished_normal_tasks)
+    if not tasklist and getattr(self, '_solve_attempt', 0) == 0:
+        # unfinished_normal_tasks is refreshed only at the 04:00 day boundary. After the
+        # morning sweep empties it, a later trigger (e.g. 16:00) would return without
+        # spending AP, so rebuild the queue from mainlinePriority. Only the first attempt
+        # of a solve() call may regenerate: a recovery retry of the same execution must
+        # not rebuild an already-finished queue and spend AP again.
+        try:
+            raw_priority = self.config.mainlinePriority
+            if isinstance(raw_priority, str):
+                raw_priority = raw_priority.split(',')
+            regenerated = []
+            for entry in (raw_priority or []):
+                entry = str(entry).strip()
+                if not entry:
+                    continue
+                try:
+                    regenerated.append(read_task(entry, True))
+                except Exception as exc:
+                    self.logger.error(str(exc))
+            self.config.unfinished_normal_tasks = regenerated
+            try:
+                self.config_set.set('unfinished_normal_tasks', regenerated)
+            except Exception:
+                pass
+        except Exception as exc:
+            self.logger.warning(f"regenerate unfinished_normal_tasks failed: {exc}")
+        tasklist = deepcopy(self.config.unfinished_normal_tasks)
+        self.logger.info(f"unfinished_normal_tasks is empty, regenerated from mainlinePriority: {tasklist}")
     print_task_list(self, tasklist, "Sweeping NORMAL task list", True)
     for i in range(len(tasklist)):
         task = tasklist[i]
