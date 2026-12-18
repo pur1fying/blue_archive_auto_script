@@ -12,7 +12,7 @@ ready: false
 deps:
   - "[[py-headless-service-transport]]"
   - "[[py-plugin-api-v1]]"
-updated: 2026-12-15
+updated: 2026-12-18
 tags:
   - baas-roadmap
   - p0
@@ -37,4 +37,4 @@ tags:
 ## 关联节点
 
 - **上游依赖**：[[py-headless-service-transport]]、[[py-plugin-api-v1]]
-- **解锁下游**：[[tauri-autofight-workbench]]
+- **解锁下游**：[[tauri-autofight-workbench]]、[[py-shop-catalog-review]]
