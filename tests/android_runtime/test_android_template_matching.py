@@ -8,7 +8,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-PYTHON_ROOT = Path(__file__).resolve().parents[2] / "deploy/android"
+PYTHON_ROOT = Path(__file__).resolve().parents[2] / "service/android"
 
 
 def load_android_cv2():

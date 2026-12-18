@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 
 BOOTSTRAP = (Path(__file__).resolve().parents[2] /
-             "deploy/android/android_backend/bootstrap.py")
+             "service/android/android_backend/bootstrap.py")
 
 
 def load():

@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BOOTSTRAP = ROOT / "deploy/android/android_backend/bootstrap.py"
+BOOTSTRAP = ROOT / "service/android/android_backend/bootstrap.py"
 WATCH = BOOTSTRAP.with_name("config_watch.py")
 
 

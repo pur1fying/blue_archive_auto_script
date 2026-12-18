@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER = ROOT / "deploy/android/android_backend"
+ADAPTER = ROOT / "service/android/android_backend"
 spec = importlib.util.spec_from_file_location("startup_loading", ADAPTER / "startup_loading.py")
 loading = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loading)

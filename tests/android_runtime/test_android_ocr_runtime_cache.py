@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = ROOT / "deploy/android/android_backend/ocr_runtime_cache.py"
+MODULE = ROOT / "service/android/android_backend/ocr_runtime_cache.py"
 spec = importlib.util.spec_from_file_location("ocr_runtime_cache_test", MODULE)
 cache = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cache)

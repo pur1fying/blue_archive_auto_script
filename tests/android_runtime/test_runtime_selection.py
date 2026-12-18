@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 class RuntimeSelection(unittest.TestCase):
     def test_installer_and_active_helpers_use_the_same_backend(self):
-        source = Path(__file__).resolve().parents[2] / "deploy/android"
+        source = Path(__file__).resolve().parents[2] / "service/android"
         with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules), patch.object(
                 sys, "path", [str(source), *sys.path]):
             from android_backend import bootstrap
@@ -17,7 +17,7 @@ class RuntimeSelection(unittest.TestCase):
 
             root = Path(temp)
             staging = root / ".baas-next"
-            package = staging / "deploy/android/android_backend"
+            package = staging / "service/android/android_backend"
             package.mkdir(parents=True)
             (package / "bootstrap.py").write_text(
                 "def _install_android_support_files(root): return root.name", encoding="utf-8")

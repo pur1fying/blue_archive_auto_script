@@ -1088,7 +1088,7 @@ def _write_installed_backend_sha(setup_path, sha, channel):
 # Handles the ensure android support files workflow.
 def _ensure_android_support_files(root):
     """Use the adapter shipped by the selected backend, even on first install."""
-    source = root / "deploy/android/android_backend/bootstrap.py"
+    source = root / "service/android/android_backend/bootstrap.py"
     if not source.is_file():
         # Backends released before the runtime split rely on the APK snapshot.
         return _install_android_support_files(root)
@@ -1699,7 +1699,7 @@ def _apply_bundled_android_overlay(root):
 def _activate_bundled_service_transport(root):
     # The installer stages files under .baas-next. Resolve helpers only after
     # activation, so no imports retain the temporary path or shadow updates.
-    package = root / "deploy/android/android_backend"
+    package = root / "service/android/android_backend"
     if (package / "bootstrap.py").is_file():
         import android_backend
         android_backend.__path__ = [str(package)]

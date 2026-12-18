@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER = ROOT / "deploy/android/android_backend"
+ADAPTER = ROOT / "service/android/android_backend"
 ENV = {"BAAS_ANDROID": "1", "BAAS_ANDROID_NATIVE_CAPTURE": "1"}
 
 

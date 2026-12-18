@@ -11,7 +11,7 @@ from unittest.mock import Mock, call, patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BOOTSTRAP_PATH = (REPO_ROOT / "deploy/android"
+BOOTSTRAP_PATH = (REPO_ROOT / "service/android"
                   / "android_backend/bootstrap.py")
 
 # Minimal upstream behavior, including nested activation and unconditional force restore.
