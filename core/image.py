@@ -102,7 +102,8 @@ def search_in_area_multiscale(
         else:
             w = max(1, int(round(tpl_w * scale)))
             h = max(1, int(round(tpl_h * scale)))
-            interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+            # Older Android stubs accept OpenCV flag 1 for bilinear resize but omit its name.
+            interp = cv2.INTER_AREA if scale < 1.0 else getattr(cv2, "INTER_LINEAR", 1)
             scaled_tpl = cv2.resize(template_img, (w, h), interpolation=interp)
         if scaled_tpl.shape[0] > ss_h or scaled_tpl.shape[1] > ss_w:
             continue
