@@ -186,7 +186,7 @@
     {
       "id": "node-py-shop-catalog-review",
       "type": "text",
-      "text": "### [[py-shop-catalog-review|商店目录快照与购买清单确认]]\n`P1` `@Kiramei` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 按配置档保留商店目录，待确认时跳过购买\n- 对照移动、新增、下架与改价，重复商品逐一匹配\n- 后端 #670 / 前端 #217，重启验证通过",
+      "text": "### [[py-shop-catalog-review|商店目录快照与购买清单确认]]\n`P1` `@Kiramei` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 按配置档保留商店目录，待确认时跳过购买\n- 对照移动、新增、下架与改价，重复商品逐一匹配\n- 后端 #670 待审，前端 #217 已合入 dev",
       "x": 556,
       "y": 2020,
       "width": 360,
@@ -284,7 +284,7 @@
     {
       "id": "node-tauri-updater-baasx-core",
       "type": "text",
-      "text": "### [[tauri-updater-baasx-core|Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 统一更新源与托管进程退出校验，保留 10 次启动日志\n- 发布 `baasx-cli 0.1.8` 及多平台安装包 / Docker ARM64\n- WinGet 开放 0.x 正式版和 post，#218 待合入",
+      "text": "### [[tauri-updater-baasx-core|Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 统一更新源与托管进程退出校验，保留 10 次启动日志\n- 发布 `baasx-cli 0.1.8` 及多平台安装包 / Docker ARM64\n- WinGet 0.x 正式版与 post 已合入 dev（#218）",
       "x": 56,
       "y": 3396,
       "width": 360,
