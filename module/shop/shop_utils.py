@@ -98,6 +98,7 @@ def buy(self, buy_list, shop_type="common_shop"):
     count = 0
     while last_checked_idx < length:
         count += 1
+        prev_checked_idx = last_checked_idx
         items, item_lines_y = get_item_position(self, shop_type)
         for i in range(1, len(item_lines_y)):
             if item_lines_y[i - 1][1] < item_lines_y[i][1]:
@@ -129,6 +130,21 @@ def buy(self, buy_list, shop_type="common_shop"):
             break
         if last_checked_idx >= length:
             break
+        # No recognized row advanced last_checked_idx. The next row may simply be
+        # outside the detection window, so swipe once more and stop only when the
+        # shop area really stopped changing (list bottom reached).
+        if last_checked_idx == prev_checked_idx:
+            if not image.swipe_and_check_changed(
+                self, 616, 594, 616, 447,
+                area=(0, 120, 1280, 600),
+                duration=0.05 if self.is_android_device else 0.5,
+                post_sleep_time=1,
+            ):
+                self.logger.warning(
+                    f"No scan progress ({last_checked_idx}/{length}), shop list exhausted, stop scanning."
+                )
+                break
+            continue
         last_checked_y -= swipe_get_y_diff(self, item_lines_y)
 
 def get_item_position(self, shop_type="common_shop"):
