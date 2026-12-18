@@ -205,7 +205,7 @@
     {
       "id": "node-tauri-client-core-v013",
       "type": "text",
-      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 交付 Desktop/Android/WebUI 基座与 WS/Pipe/SHM 传输\n- 交付插件管理页、Android 17 虚拟显示与制约赛季展示\n- 更新页与桌面、Android 启动日志已合入主线（#211）",
+      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 三端基座、传输、插件管理与 Android 17 虚拟显示\n- 更新页与桌面、Android 启动日志已合入主线（#211）\n- Android 主页模板缩放通过新旧版本交叉验证（#214）",
       "x": 56,
       "y": 2440,
       "width": 360,
@@ -402,7 +402,7 @@
     {
       "id": "node-py-event-recap-story-merge",
       "type": "text",
-      "text": "### [[py-event-recap-story-merge|5 服活动剧情回顾自动化（event_recap_story）合流 master 与前端/插件入口对接]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 5 服锁关/双活动切换实截模板与 58/58 核心单测已齐备\n- 待合入 `master` 并对接插件或前端入口",
+      "text": "### [[py-event-recap-story-merge|5 服活动剧情回顾自动化（event_recap_story）合流 master 与前端/插件入口对接]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/3)\n\n- 5 服锁关/双活动切换实截模板与 58/58 核心单测已齐备\n- 已合入 `master`（`58bad0b9e`），待对接插件或前端入口",
       "x": 556,
       "y": 5576,
       "width": 360,
