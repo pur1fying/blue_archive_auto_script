@@ -12,7 +12,7 @@ ready: false
 deps:
   - "[[py-test-harness-ocr-catalog]]"
   - "[[py-workflows-api-events]]"
-updated: 2026-12-10
+updated: 2026-12-18
 tags:
   - baas-roadmap
   - p1
@@ -22,7 +22,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- **高频迭代现状**：近期持续合入社区与核心适配：`bdbc5dd68` PR #650（Global `DiveIntoOcean`, `GIT GUO`）、`d43847438` PR #628（CN `ForWhomTheArtIsFor...`, `Ericz`）、`e44ee820d` PR #615（JP `ForWhomTheArtIsFor...`, `sk1lyn3`）；当前进度 `max_region` = `CN:29 / Global:28 / JP:30`，`main_story_available_episodes` = `CN:1-9 / Global:1-12 / JP:1-12`。
+- **高频迭代现状**：近期持续合入社区与核心适配：`bdbc5dd68` PR #650（Global `DiveIntoOcean`, `GIT GUO`）、`d43847438` PR #628（CN `ForWhomTheArtIsFor...`, `Ericz`）、`e44ee820d` PR #615（JP `ForWhomTheArtIsFor...`, `sk1lyn3`）；2026-12-18 工作区已完成国服本期「魔法少女 Heavy Caliber ～埃拉的野心与正义的资格～」（复用 `JP_2025_10_22`，2026-12-17 ~ 2026-12-31，故事 10 关 / 任务 12 关）`enter1/2/3` 无损实截与 `current_game_activity.CN` 切换，实机零消耗验收 `enter1/2/3` 全部命中进入 `activity_menu`；并补回 CN 单部队剧情编组无问号标题模板 `activity_unit-formation`（`src/images/CN/activity/common/unit-formation.png`，`(105, 7, 199, 38)`），修复 `7afdcb80a9b` 将 `activity_formation` 改为 `编组 ?` 后活动剧情单部队编组界面卡住的问题（`JP_2025_10_22` 已合入 `origin/master` `6fdd20924` 并于 `910a19160` 同步至本地 `master`；`activity_unit-formation` 已本地提交 `894b3942d`，待推送）。当前进度 `max_region` = `CN:29 / Global:28 / JP:30`，`main_story_available_episodes` = `CN:1-9 / Global:1-12 / JP:1-12`。
 - **回归套件缺口**：`AGENTS.md` §7 提及的 `tests/service/`、`tests/core/test_task_retry.py`、`tests/core/ocr/` 在当前 `master` 上尚不存在（历史仅存于旧服务分支 `8c861fc24`），需结合 [[py-workflows-api-events]] 一并补齐使文档内测试命令全量可跑通。
 
 ## 子任务清单
