@@ -2,6 +2,10 @@ from core import picture
 from core.picture import GAME_ONE_TIME_POP_UPS
 
 
+FREE_AP_AVAILABLE = "main_page_purchase-pyroxenes-daily-free-purchasable"
+FREE_AP_SOLD_OUT = "main_page_purchase-pyroxenes-daily-free-non-purchasable"
+
+
 def implement(self):
     self.to_main_page()
     to_purchase_pyroxenes_menu(self)
@@ -17,19 +21,27 @@ def implement(self):
     return_to_main_page(self)
     return True
 
+
 def collect_daily_free_power(self):
     self.logger.info("Collect Daily Free Power.")
 
     free_package_position = (385, 423) if self.server in ("JP", "Global") else (385, 479)
     confirm_position = (765, 594) if self.server == "Global" else (749, 571)
     img_possibles = {
-        "main_page_purchase-pyroxenes-menu": free_package_position,
         "main_page_purchase-pyroxenes-confirm-purchase-notice": confirm_position,
+        FREE_AP_AVAILABLE: free_package_position,
     }
-    img_ends = "main_page_full-notice"
-    rgb_ends = "reward_acquired"
-    picture.co_detect(self, rgb_ends, None, img_ends, img_possibles, skip_first_screenshot=True)
-    self.logger.info("Get 10 AP")
+    img_ends = ["main_page_full-notice"]
+    if self.server == "CN":
+        # The CN template includes the remaining purchase count on the package card.
+        img_ends.append(FREE_AP_SOLD_OUT)
+    result = picture.co_detect(self, "reward_acquired", None, img_ends, img_possibles, skip_first_screenshot=True)
+    if result == "reward_acquired":
+        self.logger.info("Get 10 AP")
+    elif result == FREE_AP_SOLD_OUT:
+        self.logger.info("Daily Free Power package is sold out.")
+    return result
+
 
 def return_to_main_page(self):
     back_position = (52, 38) if self.server in ("JP", "Global") else (1011, 114)
@@ -120,11 +132,6 @@ def to_purchase_type(self, tp):
     picture.co_detect(self, None, None, img_ends, img_possibles, skip_first_screenshot=True)
 
 def detect_free_power_availability(self):
-    img_ends = [
-        "main_page_purchase-pyroxenes-daily-free-purchasable",
-        "main_page_purchase-pyroxenes-daily-free-non-purchasable",
-    ]
+    img_ends = [FREE_AP_AVAILABLE, FREE_AP_SOLD_OUT]
     ret = picture.co_detect(self, None, None, img_ends, None, skip_first_screenshot=True)
-    if ret == "main_page_purchase-pyroxenes-daily-free-purchasable":
-        return True
-    return False
+    return ret == FREE_AP_AVAILABLE
