@@ -22,6 +22,7 @@ _NEXT_SEASON_OPEN_HOUR = 15
 _RANK_REWARD_SETTLE_BUFFER = timedelta(minutes=5)
 _LAST_DAY_FALLBACK_OFFSET = timedelta(hours=20, minutes=5)
 _CROSS_YEAR_THRESHOLD = timedelta(days=7)
+_MAX_NEXT_SEASON_WAIT = timedelta(days=60)
 _SAME_DAY_RETRY_DELTA = timedelta(hours=1)
 _DEFAULT_TA_STATE = {"open": "", "start_time": -1, "end_time": -1, "rank_reward_claim_time": -1, "next_open_time": -1}
 _ASCII_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -42,6 +43,7 @@ _BASE_UI = {
     "tab_x": 75,
     "tab_y": (188, 267, 346, 425),
     "sortie_pos": (1180, 658),
+    "battle_lost_confirm": (640, 658),
 }
 _SERVER_UI = {
     "CN": {
@@ -76,19 +78,30 @@ _SERVER_UI = {
     },
     "Global": {
         **_BASE_UI,
+        # Global displays timestamps in local time, while daily reset is fixed at 19:00 UTC (04:00 UTC+9).
+        "reset_tz_hours": 9,
         "bus_btn": (1200, 640),
-        "ticket_region": (895, 105, 1030, 145),
-        "search_area": (1000, 120, 1215, 585),
-        "enter_offset": (47, 25),
-        "ocr_offset": (-360, -28, 180, 40),
-        "row_pitch": 110,
-        "ongoing_btn": (1132, 180),
+        "enter_offset": (32, 16),
+        "ocr_offset": (-458, -38, 118, 30),
         "ta_card": (910, 405),
-        "room_close": (1139, 136),
-        "sweep_plus": (1015, 290),
+        "room_close": (1151, 136),
+        # (1075, 545) hits both 2-button Enter and 3-button ongoing Re-Enter; (778, 544) hits Forfeit.
+        "enter_room": (1075, 545),
+        "practice_room": (790, 544),
+        "give_up_btn": (778, 544),
+        "sweep_plus": (1043, 289),
         "sweep_start": (938, 384),
-        "unusable_ocr": ("en-us", "UNUSABLEunusable", set("unusable"), 4),
+        # 2-button wipe defeat screen matches left blue Restart and clicks right yellow Confirm.
+        "battle_lost_confirm": (772, 659),
+        "unusable_ocr": None,
     },
+}
+# Per-locale offsets from each tight live enter-button crop (row 1: EN 1118,208; TW 1126,204; KO 1131,207)
+# to the yellow button center and the shared difficulty OCR box x=668..786, y=166..196 (stops before boss art edge ~790).
+_LOCALE_UI = {
+    "Global_en-us": {"enter_offset": (41, 13), "ocr_offset": (-450, -42, 118, 30)},
+    "Global_zh-tw": {"enter_offset": (32, 16), "ocr_offset": (-458, -38, 118, 30)},
+    "Global_ko-kr": {"enter_offset": (28, 16), "ocr_offset": (-463, -41, 118, 30)},
 }
 
 
@@ -99,6 +112,12 @@ def _get_server(self) -> str:
         if val in _SERVER_UI:
             return val
     return "CN"
+
+
+def _get_ui(self) -> dict:
+    base = _SERVER_UI[_get_server(self)]
+    override = _LOCALE_UI.get(getattr(self, "identifier", None))
+    return {**base, **override} if override else base
 
 
 def _has_template(self, name: str) -> bool:
@@ -206,7 +225,8 @@ def _parse_season_period(start_text: str, end_text: str, server: str, now=None):
     s_dt = _safe_dt(y, *s_hit[0], srv_tz)
     e_dt = _safe_dt(y, *e_hit[0], srv_tz)
     if s_dt and e_dt and e_dt < s_dt:
-        if now_srv >= s_dt:
+        # Pick the closer of (y-1..y) and (y..y+1) so pre-start cross-year dates (e.g. 12/28 for 12/29~01/05) do not shift back.
+        if (s_dt - now_srv) < (now_srv - e_dt):
             e_dt = _safe_dt(y + 1, *e_hit[0], srv_tz)
         else:
             s_dt = _safe_dt(y - 1, *s_hit[0], srv_tz)
@@ -265,7 +285,7 @@ def detect_rank_reward_window(self):
         return (None, None)
     server, last_text = _get_server(self), ""
     for _ in _retry_samples(self):
-        last_text = self.ocr.get_region_res(self, (405, 578, 860, 616), "en-us", "Total Assault Rank Reward Window", "0123456789/:~- ", filter_score=0.2)
+        last_text = self.ocr.get_region_res(self, (405, 578, 860, 616), "en-us", "Total Assault Rank Reward Window", "0123456789/:~–- ", filter_score=0.2)
         claim_start_dt, next_md = _parse_rank_reward_window(last_text, server)
         if claim_start_dt is not None:
             self.logger.info(f"Total Assault rank reward window: claim_start={claim_start_dt.isoformat()}, next_md={next_md} (raw={last_text!r})")
@@ -275,21 +295,26 @@ def detect_rank_reward_window(self):
 
 
 def _is_last_season_day(end_dt, server: str, now=None) -> bool:
-    """Return True iff the next server 04:00 daily reset is at or after end_dt."""
+    """Return True iff the next server 04:00 daily reset (19:00 UTC for Global) is at or after end_dt."""
     if end_dt is None:
         return False
     now_aware = _ensure_aware_now(now)
     srv_tz = _server_tz(server, now_aware.tzinfo)
-    now_srv = now_aware.astimezone(srv_tz)
-    end_srv = end_dt.astimezone(srv_tz) if end_dt.tzinfo is not None else end_dt.replace(tzinfo=srv_tz)
-    next_reset = now_srv.replace(hour=4, minute=0, second=0, microsecond=0)
-    if next_reset <= now_srv:
+    end_aware = end_dt if end_dt.tzinfo is not None else end_dt.replace(tzinfo=srv_tz)
+    reset_hours = _SERVER_UI.get(server, {}).get("reset_tz_hours")
+    reset_tz = timezone(timedelta(hours=reset_hours)) if reset_hours is not None else srv_tz
+    now_reset = now_aware.astimezone(reset_tz)
+    next_reset = now_reset.replace(hour=4, minute=0, second=0, microsecond=0)
+    if next_reset <= now_reset:
         next_reset += timedelta(days=1)
-    return next_reset >= end_srv
+    return next_reset >= end_aware.astimezone(reset_tz)
 
 
 def _resolve_next_season_open_dt(next_md, server: str, now=None):
-    """Resolve (month, day) to local 15:00 server-tz datetime using 7-day cross-year rollover and +1h retry."""
+    """Resolve (month, day) to local 15:00 server-tz datetime using 7-day cross-year rollover and +1h retry.
+
+    Returns None when the resolved date exceeds _MAX_NEXT_SEASON_WAIT to guard against OCR misreads.
+    """
     if next_md is None:
         return None
     try:
@@ -304,12 +329,16 @@ def _resolve_next_season_open_dt(next_md, server: str, now=None):
     cand = _safe_dt(now_srv.year, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
     if cand is None or (cand <= now_srv and (now_srv - cand) > _CROSS_YEAR_THRESHOLD):
         nxt = _safe_dt(now_srv.year + 1, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
-        return nxt.astimezone(local_tz) if nxt else None
+        if nxt is None or (nxt - now_srv) > _MAX_NEXT_SEASON_WAIT:
+            return None
+        return nxt.astimezone(local_tz)
     if cand <= now_srv:
         return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
     prev = _safe_dt(now_srv.year - 1, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
     if prev and timedelta(0) <= (now_srv - prev) <= _CROSS_YEAR_THRESHOLD:
         return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
+    if (cand - now_srv) > _MAX_NEXT_SEASON_WAIT:
+        return None
     return cand.astimezone(local_tz)
 
 
@@ -355,10 +384,8 @@ def _schedule_next_season(self, next_md, state_updates: dict, prefix: str, now_a
 def has_unfinished_fight(self) -> bool:
     """Detect the blue Re-enter button on the top menu row."""
     return (
-        (color.rgb_in_range(self, 1105, 206, 131, 151, 218, 238, 245, 255) and
-         color.rgb_in_range(self, 1109, 252, 131, 151, 218, 238, 245, 255)) or
-        (color.rgb_in_range(self, 1132, 160, 115, 160, 205, 245, 235, 255) and
-         color.rgb_in_range(self, 1132, 196, 115, 160, 205, 245, 235, 255))
+        color.rgb_in_range(self, 1105, 206, 131, 151, 218, 238, 245, 255) and
+        color.rgb_in_range(self, 1109, 252, 131, 151, 218, 238, 245, 255)
     )
 
 
@@ -372,7 +399,7 @@ def _find_enter_buttons(self, search_area) -> list:
 def _scan_unlocked_on_screen(self) -> list:
     """Scan all visible unlocked yellow difficulty rows, returning [(diff_idx, (btn_cx, btn_cy)), ...]."""
     difficulties = _get_difficulties(self)
-    ui = _SERVER_UI[_get_server(self)]
+    ui = _get_ui(self)
     cx_off, cy_off = ui["enter_offset"]
     dx, dy, w, h = ui["ocr_offset"]
     rows, seen = [], set()
@@ -416,6 +443,32 @@ def _is_next_row_locked_on_screen(self, rows: list, best_idx: int, best_pos) -> 
     return sum(color.rgb_in_range(self, px, py, r0, r1, g0, g1, b0, b1) for px, py in probes) >= 3
 
 
+def _has_unusable_banner(self) -> bool:
+    """Detect the red unusable-student ribbon on any striker slot or solid bottom bar on either special slot."""
+    for cx in (305, 528, 752, 976):
+        # Striker overlay is a sharp 29px translucent red band at y=437..465; comparing against strips above
+        # and below avoids false positives from red student outfits crossing those edges.
+        patch = image.resize_ss_image(self, (cx - 72, 428, cx + 72, 474)).astype("int16")
+        if patch.shape[0] < 44 or patch.shape[1] == 0:
+            continue
+        above, band, below = patch[0:7], patch[9:37], patch[39:46]
+        a_rb = (above[:, :, 2] - above[:, :, 0]).mean(axis=0)
+        b_rb = (band[:, :, 2] - band[:, :, 0]).mean(axis=0)
+        l_rb = (below[:, :, 2] - below[:, :, 0]).mean(axis=0)
+        a_rg = (above[:, :, 2] - above[:, :, 1]).mean(axis=0)
+        b_rg = (band[:, :, 2] - band[:, :, 1]).mean(axis=0)
+        l_rg = (below[:, :, 2] - below[:, :, 1]).mean(axis=0)
+        jump = (b_rb > 15) & ((b_rb - a_rb) > 20) & ((b_rb - l_rb) > 20) & ((b_rg - a_rg) > 12) & ((b_rg - l_rg) > 12)
+        if float(jump.mean()) >= 0.30:
+            return True
+    for x0, x1 in ((280, 385), (630, 735)):
+        sub = image.resize_ss_image(self, (x0, 672, x1, 708))
+        mask = (sub[:, :, 2] > 180) & (sub[:, :, 1] < 110) & (sub[:, :, 0] < 90)
+        if mask.shape[1] > 0 and int(mask.sum()) >= 400 and float(mask.any(axis=0).mean()) >= 0.60:
+            return True
+    return False
+
+
 def is_formation_usable(self) -> bool:
     """Return True when the current squad is non-empty and contains no already-used (unusable) students."""
     ui = _SERVER_UI[_get_server(self)]
@@ -424,8 +477,11 @@ def is_formation_usable(self) -> bool:
     # Deployed strikers render opaque type badges along y=495..505; empty squads show pale background.
     if int((image.resize_ss_image(self, (160, 495, 1050, 505)).min(axis=2) < 120).sum()) < 200:
         return False
+    unusable_ocr = ui["unusable_ocr"]
+    if unusable_ocr is None:
+        return not _has_unusable_banner(self)
     if getattr(self, "ocr", None) is not None:
-        lang, candidates, target_chars, min_hits = ui["unusable_ocr"]
+        lang, candidates, target_chars, min_hits = unusable_ocr
         for region in ((200, 425, 1087, 472), (265, 675, 385, 708), (620, 675, 740, 708)):
             txt = self.ocr.get_region_res(self, region, lang, "Formation Usable", candidates, filter_score=0.2)
             if sum(1 for ch in (txt or "").lower() if ch in target_chars) >= min_hits:
@@ -460,11 +516,11 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     # Order post-battle overlays before battle-win-confirm / fight-confirm so underlying headers never steal clicks.
     img_reactions = {
         "main_page_bus": ui["ta_card"],
+        "total_assault_inadequate-ticket": (886, 162),
         "total_assault_strategy-info": (1068, 89),
         "total_assault_room-info": ui["room_close"],
         "total_assault_edit-force": (62, 38),
         "total_assault_total-assault-info": (1165, 107),
-        "total_assault_inadequate-ticket": (886, 162),
         "total_assault_reach-season-highest-record": (640, 518),
         "total_assault_total-assault-result": (640, 565),
         "total_assault_win-reward-confirm": (765, 659),
@@ -473,7 +529,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
         "normal_task_skip-sweep-complete": (643, 506),
         "total_assault_battle-win-confirm": (1168, 659),
         "normal_task_fight-confirm": (1168, 659),
-        "total_assault_battle-lost-confirm": (640, 658),
+        "total_assault_battle-lost-confirm": ui["battle_lost_confirm"],
         "normal_task_fail-confirm": (640, 658),
         **picture.GAME_ONE_TIME_POP_UPS[server],
     }
@@ -551,11 +607,11 @@ def _dismiss_menu_popups(self) -> bool:
 def find_difficulty(self, difficulty_key: str, max_swipe=6):
     """Locate an unlocked difficulty enter-button center (bx, by) via swipe_search_target_str, or None."""
     difficulties = _get_difficulties(self)
-    key = str(difficulty_key).upper()
+    key = _normalize_difficulty(str(difficulty_key))
     if key not in difficulties:
         self.logger.warning(f"Unknown Total Assault difficulty: {key}")
         return None
-    ui = _SERVER_UI[_get_server(self)]
+    ui = _get_ui(self)
     search_area, (cx_off, cy_off) = ui["search_area"], ui["enter_offset"]
 
     # Unlocked rows sit at the top; dismiss delayed post-battle popups or recover upward when none are visible.
@@ -657,14 +713,14 @@ def _run_single_battle(self) -> str:
         rgb_reactions={f"formation_edit{i}": sortie_pos for i in (1, 2, 3, 4)},
         img_ends=list(_WIN_ENDS + _LOSE_ENDS),
         img_reactions={
-            "total_assault_edit-force": sortie_pos,
-            "total_assault_use-ticket-notice": (767, 498),
             "total_assault_use-ticket-notice-insurance": (767, 498),
+            "total_assault_use-ticket-notice": (767, 498),
             "total_assault_enter-fight-without-further-editing-notice": (767, 498),
             "main_page_skip-notice": (769, 503),
-            "plot_menu": (1202, 37),
-            "plot_skip-plot-button": (1208, 116),
             "plot_skip-plot-notice": (770, 519),
+            "plot_skip-plot-button": (1208, 116),
+            "plot_menu": (1202, 37),
+            "total_assault_edit-force": sortie_pos,
         },
         skip_first_screenshot=True,
         tentative_click=True,
@@ -708,9 +764,9 @@ def give_up_current_fight(self):
     picture.co_detect(
         self, None, None, "total_assault_menu",
         {
-            "total_assault_room-info": ui["give_up_btn"],
             "total_assault_give-up-notice": (766, 501),
             "total_assault_give-up-practice-notice": (766, 501),
+            "total_assault_room-info": ui["give_up_btn"],
         },
         skip_first_screenshot=True,
     )
@@ -859,7 +915,7 @@ def _load_options(self, difficulties: list) -> dict:
         return default if val is None else bool(val)
 
     def _diff(key, fallback_idx):
-        name = str(getattr(cfg, key, "") or "").upper()
+        name = _normalize_difficulty(str(getattr(cfg, key, "") or ""))
         if name in difficulties:
             return difficulties.index(name), name
         idx = min(max(0, fallback_idx), len(difficulties) - 1) if difficulties else 0
