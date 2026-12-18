@@ -389,6 +389,8 @@ class Baas_thread:
         """Execute one task from ``func_dict`` with bounded retry and recovery."""
         max_attempts = 3
         for attempt in range(max_attempts):
+            # Expose the attempt index so tasks can avoid regenerating state on recovery retries.
+            self._solve_attempt = attempt
             if attempt != 0:
                 self.logger.info("Retry Task " + activity + " " + str(attempt))
             try:

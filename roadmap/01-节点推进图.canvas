@@ -215,7 +215,7 @@
     {
       "id": "node-tauri-client-core-v013",
       "type": "text",
-      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 交付 Desktop/Android/WebUI 基座与 WS/Pipe/SHM 传输\n- 交付插件管理页、Android 17 虚拟显示与制约赛季展示\n- 更新页与桌面、Android 启动日志已合入主线（#211）",
+      "text": "### [[tauri-client-core-v013|多端客户端基座与核心运行时（v0.0.13）]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (4/4)\n\n- 三端基座、传输、插件管理与 Android 17 虚拟显示\n- 更新页与桌面、Android 启动日志已合入主线（#211）\n- Android 主页模板缩放通过新旧版本交叉验证（#214）",
       "x": 56,
       "y": 2440,
       "width": 360,
@@ -392,7 +392,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/5)\n\n- 已修 CN 演习左卡并补齐 5 服活动回顾锁关/切换模板\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/6)\n\n- 已修 CN 演习左卡、补齐 5 服活动回顾锁关/切换模板与行动点弹窗坐标\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
       "x": 556,
       "y": 5040,
       "width": 360,
@@ -402,7 +402,7 @@
     {
       "id": "node-py-open-pr-daily-bugfixes",
       "type": "text",
-      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/4)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642` 并清理过期 worktree / 废弃分支",
+      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/5)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
       "x": 556,
       "y": 5308,
       "width": 360,

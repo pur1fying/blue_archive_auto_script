@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-from core.device.uiautomator2_client import U2Client
-
 ANDROID_LOCAL_METHOD = "android_local"
+
+
+def _get_u2_client(serial):
+    """Lazily import U2Client so service startup avoids loading vision/device deps."""
+    from core.device.uiautomator2_client import U2Client
+
+    return U2Client.get_instance(serial)
 
 
 def _with_uiautomator_retry(u2_client, operation):
@@ -22,7 +27,7 @@ class AndroidLocalControl:
 
     def __init__(self, conn):
         self.serial = conn.serial
-        self.u2 = U2Client.get_instance(self.serial)
+        self.u2 = _get_u2_client(self.serial)
 
     def click(self, x, y):
         """Tap the Android screen and retry once if UIAutomator detached."""
@@ -48,7 +53,7 @@ class AndroidLocalScreenshot:
 
     def __init__(self, conn):
         self.serial = conn.serial
-        self.u2 = U2Client.get_instance(self.serial)
+        self.u2 = _get_u2_client(self.serial)
 
     def screenshot(self):
         """Capture the Android screen and retry once if UIAutomator detached."""

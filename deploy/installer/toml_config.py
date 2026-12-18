@@ -1,4 +1,8 @@
 import os
+import stat
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
 import tomli_w
 
 if __package__:
@@ -200,8 +204,25 @@ class TOML_Config:
         return True
 
     def save(self):
-        with open(self.config_path, 'wb') as f:
-            tomli_w.dump(self.config, f)
+        path = Path(self.config_path).resolve()
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except FileNotFoundError:
+            mode = None
+        temporary = None
+        try:
+            with NamedTemporaryFile(
+                mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                tomli_w.dump(self.config, stream)
+            # Close the temporary file before replacing the original on Windows.
+            if mode is not None:
+                temporary.chmod(mode)
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def add_signal(self, key, signal):
         self.signals[key] = signal
