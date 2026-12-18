@@ -19,7 +19,7 @@ x_y_range = {
     'battle-lost-confirm': (454, 645, 564, 672),
     'battle-win-confirm': (1119, 651, 1219, 675),
     'inadequate-ticket': (438, 311, 824, 351),
-    "give-up-notice": (602, 307, 683, 379),
+    "give-up-notice": (420, 289, 858, 382),
     'win-reward-confirm': (713, 637, 832, 680),
     'total-assault-result': (400, 109, 828, 145),
     'reach-season-highest-record': (400, 146, 902, 183),

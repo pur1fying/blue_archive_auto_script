@@ -19,10 +19,10 @@ x_y_range = {
     'battle-lost-confirm': (466, 644, 550, 676),
     'battle-win-confirm': (1146, 650, 1192, 678),
     'inadequate-ticket': (438, 311, 824, 351),
-    "give-up-notice": (602, 307, 683, 379),
-    'win-reward-confirm': (713, 637, 832, 680),
+    "give-up-notice": (442, 304, 836, 368),
+    'win-reward-confirm': (744, 642, 800, 676),
     'total-assault-result': (400, 109, 828, 145),
-    'reach-season-highest-record': (400, 146, 902, 183),
+    'reach-season-highest-record': (519, 152, 759, 186),
     'enter-button': (1131, 207, 1187, 239),
     'off-season': (860, 240, 1060, 415),
 }
