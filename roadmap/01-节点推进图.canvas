@@ -184,6 +184,16 @@
       "color": "5"
     },
     {
+      "id": "node-py-shop-catalog-review",
+      "type": "text",
+      "text": "### [[py-shop-catalog-review|商店目录快照与购买清单确认]]\n`P1` `@Kiramei` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 按配置档保留商店目录，待确认时跳过购买\n- 对照移动、新增、下架与改价，重复商品逐一匹配\n- 后端 #670 待审，前端 #217 已合入 dev",
+      "x": 556,
+      "y": 2020,
+      "width": 360,
+      "height": 220,
+      "color": "4"
+    },
+    {
       "id": "node-py-baas-cpp-path-ocr-decouple",
       "type": "text",
       "text": "### [[py-baas-cpp-path-ocr-decouple|桌面 environment/baas_cpp 与独立 OCR 路径解耦及遗留 gui.* 桩清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 已迁出 `service/injection.py`、吸收 #641 并合入适配 #647 OCR 子进程回收\n- 待解耦桌面 `environment/baas_cpp` 与独立 OCR 路径并对齐 `setup_schema.py`",
@@ -274,7 +284,7 @@
     {
       "id": "node-tauri-updater-baasx-core",
       "type": "text",
-      "text": "### [[tauri-updater-baasx-core|Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 交付 `backend_source.rs` 统一更新源与托管进程退出校验\n- 发布 `baasx-cli 0.1.8` 及多平台安装包 / Docker ARM64\n- baasx 启动日志已合入主线，保留最近 10 次启动",
+      "text": "### [[tauri-updater-baasx-core|Rust 更新器统一源校验、baasx-cli (0.1.8) 与多平台发版管线]]\n`P0` `@Kiramei` `baas-tauri` · 已完成 (3/3)\n\n- 统一更新源与托管进程退出校验，保留 10 次启动日志\n- 发布 `baasx-cli 0.1.8` 及多平台安装包 / Docker ARM64\n- WinGet 0.x 正式版与 post 已合入 dev（#218）",
       "x": 56,
       "y": 3396,
       "width": 360,
@@ -689,6 +699,15 @@
       "color": "4"
     },
     {
+      "id": "edge-tauri-client-core-v013-to-py-shop-catalog-review",
+      "fromNode": "node-tauri-client-core-v013",
+      "fromSide": "right",
+      "toNode": "node-py-shop-catalog-review",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "color": "4"
+    },
+    {
       "id": "edge-py-workflows-api-events-to-tauri-autofight-workbench",
       "fromNode": "node-py-workflows-api-events",
       "fromSide": "bottom",
@@ -820,6 +839,15 @@
       "fromSide": "bottom",
       "toNode": "node-tauri-updater-baasx-core",
       "toSide": "top",
+      "toEnd": "arrow",
+      "color": "4"
+    },
+    {
+      "id": "edge-py-headless-service-transport-to-py-shop-catalog-review",
+      "fromNode": "node-py-headless-service-transport",
+      "fromSide": "right",
+      "toNode": "node-py-shop-catalog-review",
+      "toSide": "left",
       "toEnd": "arrow",
       "color": "4"
     },

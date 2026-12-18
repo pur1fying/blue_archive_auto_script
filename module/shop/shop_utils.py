@@ -1,6 +1,7 @@
 import time
 
 from core import picture, image, color
+from core.config.shop import shop_needs_review
 from core.utils import build_possible_string_dict_and_length, most_similar_string
 
 SHOP_ITEM_ROW_X = {
@@ -8,6 +9,24 @@ SHOP_ITEM_ROW_X = {
     'Global': [650, 800, 950, 1100],
     'JP': [650, 800, 950, 1100]
 }
+
+
+def can_buy(self, name, selection, snapshot, current):
+    if shop_needs_review(selection, snapshot, current):
+        self.logger.warning(f"Skipping {name}: shop catalog changed. Confirm the purchase list in shop settings.")
+        return False
+    if not isinstance(selection, list) or not any(selection):
+        self.logger.info(f"Nothing to buy in {name}.")
+        return False
+    return True
+
+
+def refresh_count(value) -> int:
+    try:
+        return max(0, min(int(value), 3))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
 
 def get_purchase_state(self):
     img_ends = [
@@ -89,16 +108,17 @@ def goto_shop_by_name(self, name_idx):
     color.remove_rgb_feature(self, shop_not_selected_rgb_feature_name)
     color.remove_rgb_feature(self, shop_selected_rgb_feature_name)
 
-def buy(self, buy_list, shop_type="common_shop"):
-    # get item position --> click buy --> check if chosen --> swipe --> get swipe y difference --> buy
+def buy(self, buy_list, shop_type="common_shop") -> bool:
+    """Select purchasable slots, aborting before confirmation if the grid is inconsistent."""
     length = len(buy_list)
     last_checked_idx = 0
     last_checked_y = 0  # item with y > last_checked_y should be considered not checked
-    total_item = buy_list.sum()
-    count = 0
-    while last_checked_idx < length:
-        count += 1
+    total_item = sum(buy_list)
+    while self.flag_run and last_checked_idx < length:
         items, item_lines_y = get_item_position(self, shop_type)
+        if not item_lines_y:
+            self.logger.warning("No shop items detected. Skipping purchase.")
+            return False
         for i in range(1, len(item_lines_y)):
             if item_lines_y[i - 1][1] < item_lines_y[i][1]:
                 self.logger.warning("Item num detected might be wrong, higher y has more items.")
@@ -112,6 +132,9 @@ def buy(self, buy_list, shop_type="common_shop"):
             need_buy_list = []
             for j in range(0, item_lines_y[i][1]):
                 curr_idx = last_checked_idx + items[temp + j][0][0]
+                if not 0 <= curr_idx < length:
+                    self.logger.warning("Detected a slot outside the shop catalog. Skipping purchase.")
+                    return False
                 if not buy_list[curr_idx]:
                     continue
 
@@ -130,6 +153,8 @@ def buy(self, buy_list, shop_type="common_shop"):
         if last_checked_idx >= length:
             break
         last_checked_y -= swipe_get_y_diff(self, item_lines_y)
+    return self.flag_run and total_item == 0
+
 
 def get_item_position(self, shop_type="common_shop"):
     """

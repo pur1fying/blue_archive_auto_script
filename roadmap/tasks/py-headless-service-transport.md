@@ -10,7 +10,7 @@ status: done
 priority: P0
 ready: false
 deps: []
-updated: 2026-12-15
+updated: 2026-12-18
 tags:
   - baas-roadmap
   - p0
@@ -34,4 +34,4 @@ tags:
 ## 关联节点
 
 - **上游依赖**：无（根节点）
-- **解锁下游**：[[py-plugin-api-v1]]、[[py-test-harness-ocr-catalog]]、[[py-workflows-api-events]]、[[tauri-client-core-v013]]、[[tauri-updater-baasx-core]]
+- **解锁下游**：[[py-plugin-api-v1]]、[[py-test-harness-ocr-catalog]]、[[py-workflows-api-events]]、[[tauri-client-core-v013]]、[[tauri-updater-baasx-core]]、[[py-shop-catalog-review]]

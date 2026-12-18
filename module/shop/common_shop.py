@@ -1,12 +1,14 @@
-import numpy as np
+from core import picture
+from core.config.shop import refresh_shop_settings
+from module.shop.shop_utils import buy, can_buy, get_purchase_state, refresh_count, to_common_shop
 
-from core import picture, image
-from module.shop.shop_utils import get_purchase_state, to_common_shop, buy
 
-def implement(self):
-    buy_list = np.array(self.config.CommonShopList)
-    if not buy_list.any():
-        self.logger.info("Nothing to buy in common shop.")
+def implement(self) -> bool:
+    if not refresh_shop_settings(self):
+        return True
+    buy_list = self.config.CommonShopList
+    price = self.static_config.common_shop_price_list.get(self.server)
+    if not can_buy(self, "common shop", buy_list, self.config.CommonShopCatalog, price):
         return True
     self.to_main_page()
     to_common_shop(self, True)
@@ -14,22 +16,16 @@ def implement(self):
         "creditpoints": self.get_creditpoints(),
         "pyroxene": self.get_pyroxene(),
     }
-    price = self.static_config.common_shop_price_list[self.server]
-    temp_price = []
-    tp = []
-    for i in range(0, len(price)):
-        temp_price.append(price[i][1])
-        tp.append(price[i][2])
-    temp_price = np.array(temp_price)
-    asset_required = calculate_one_time_assets(self, buy_list, temp_price, tp)
-    refresh_time = min(self.config.CommonShopRefreshTime, 3)
+    asset_required = calculate_one_time_assets(self, buy_list, price)
+    refresh_time = refresh_count(self.config.CommonShopRefreshTime)
     refresh_price = [40, 60, 80]
     for i in range(0, refresh_time + 1):
         if (asset_required["creditpoints"] > assets['creditpoints'] != -1 or
                 asset_required["pyroxene"] > assets['pyroxene'] != -1):
             self.logger.info("INADEQUATE assets for BUYING")
             return True
-        buy(self, buy_list)
+        if not buy(self, buy_list):
+            return True
 
         state = get_purchase_state(self)
         if state == "shop_purchase-available":
@@ -90,14 +86,14 @@ def to_refresh(self):
     return True
 
 
-def calculate_one_time_assets(self, buy_list, price, tp):
+def calculate_one_time_assets(self, buy_list, price):
     res = {
         "creditpoints": 0,
         "pyroxene": 0,
     }
-    for i in range(0, len(price)):
-        if buy_list[i]:
-            res[tp[i]] = res[tp[i]] + price[i]
+    for selected, (_, cost, currency) in zip(buy_list, price):
+        if selected:
+            res[currency] += cost
     if res["creditpoints"] > 0:
         self.logger.info("one time needed creditpoints : " + str(res["creditpoints"]))
     if res["pyroxene"] > 0:

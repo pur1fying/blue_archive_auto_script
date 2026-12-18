@@ -45,9 +45,13 @@ class ConfigSet:
             data = json.load(f)
             ConfigSet.static_config = StaticConfig(**data)
 
-    def _init_config(self):
+    def read_snapshot(self) -> Config:
+        """Read related profile fields from one file version without replacing the active config."""
         with open(os.path.join(self.config_dir, "config.json"), 'r', encoding='utf-8') as f:
-            self.config = Config(**json.load(f))
+            return Config(**json.load(f))
+
+    def _init_config(self):
+        self.config = self.read_snapshot()
         self.server_mode = self.get_server_mode(self.config.server)
 
     @staticmethod
