@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import datetime
 import json
 import logging
@@ -13,14 +12,10 @@ prepare_service_imports()
 
 from core.config import default_config
 from core.config.config_set import ConfigSet
+from core.config.shop import SHOP_CONFIG_SPECS, shop_needs_review
 from .paths import ensure_safe_config_id, resolve_config_dir
 
 logger = logging.getLogger(__name__)
-
-SHOP_CONFIG_SPECS = (
-    ("TacticalChallengeShopList", "TacticalChallengeShopCatalog", "tactical_challenge_shop_price_list"),
-    ("CommonShopList", "CommonShopCatalog", "common_shop_price_list"),
-)
 
 
 class ConfigInitializer:
@@ -138,38 +133,24 @@ class ConfigInitializer:
             catalog_by_server = static_data.get(price_key, {})
             if server_mode not in catalog_by_server:
                 continue
-            current_catalog = copy.deepcopy(catalog_by_server[server_mode])
+            current_catalog = catalog_by_server[server_mode]
             expected_len = len(current_catalog)
             selection = data.get(list_key)
             snapshot = data.get(catalog_key)
-            has_snapshot = isinstance(snapshot, list) and len(snapshot) > 0
-
-            # Initialize or resize safely when no slot is selected.
-            if not isinstance(selection, list) or all(value == 0 for value in selection):
-                data[list_key] = [0] * expected_len
-                data[catalog_key] = current_catalog
-                continue
-
-            # Backfill the initial baseline only when the existing selection already matches the catalog length.
-            if not has_snapshot:
-                if len(selection) == expected_len:
-                    data[catalog_key] = current_catalog
-                else:
+            if shop_needs_review(selection, snapshot, current_catalog):
+                if not isinstance(snapshot, list):
                     data[catalog_key] = []
-                    logger.warning(
-                        "Profile %s %s length (%d) does not match %s catalog (%d) with no snapshot; "
-                        "preserving selection for manual confirmation.",
-                        config_id, list_key, len(selection), server_mode, expected_len,
-                    )
-                continue
-
-            # Keep both the old snapshot and selection intact so the UI can diff against the prior catalog.
-            if snapshot != current_catalog or len(selection) != expected_len:
                 logger.warning(
                     "Profile %s %s differs from %s catalog (selection=%d, snapshot=%d, current=%d); "
                     "preserving snapshot and selection for migration.",
-                    config_id, list_key, server_mode, len(selection), len(snapshot), expected_len,
+                    config_id, list_key, server_mode, len(selection), len(data[catalog_key]), expected_len,
                 )
+                continue
+
+            # Only an empty selection can be resized. Backfill compatible legacy profiles in place.
+            if not isinstance(selection, list) or not any(selection):
+                data[list_key] = [0] * expected_len
+            data[catalog_key] = current_catalog
 
     @staticmethod
     def update_config_reserve_old(config_old: dict, config_new: dict) -> dict:
