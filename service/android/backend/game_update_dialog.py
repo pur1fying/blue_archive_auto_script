@@ -106,7 +106,6 @@ def handle_resource_update(baas):
     previous = getattr(baas, "_android_resource_update_confirmation", None)
     signature = _compact(download)
     if previous and previous[0] == signature and now - previous[1] < 30:
-        time.sleep(0.1)
         return True
     if previous and previous[0] == signature:
         _stop_for_manual_confirmation(baas, "确认后仍显示同一个下载窗口。")

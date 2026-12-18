@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import io
 import json
@@ -179,6 +180,40 @@ class AndroidBackendLifecycleTest(unittest.TestCase):
                     self.assertTrue(denied)
                     direct_adb.start.assert_not_called()
 
+    def test_loopback_alone_cannot_authorize_control_operations(self):
+        with self.environment() as (bootstrap, files, root):
+            os.environ["BAAS_ANDROID_INTERNAL_FILES_DIR"] = str(files)
+            for operation in ("bootstrap-restart", "reset-auth"):
+                replies = []
+
+                async def send(event):
+                    replies.append(event)
+
+                scope = {"method": "POST", "path": "/android/" + operation}
+                asyncio.run(bootstrap._handle_android_control(scope, send, root, 0))
+                self.assertEqual(replies[0]["status"], 403)
+                self.assertNotIn(b"access-control-allow-origin", dict(replies[0]["headers"]))
+
+    def test_private_control_request_is_single_use_scoped_and_short_lived(self):
+        with self.environment() as (bootstrap, files, root):
+            os.environ["BAAS_ANDROID_INTERNAL_FILES_DIR"] = str(files)
+            ticket = "b" * 32
+            path = files / (".baas-control-" + ticket)
+            payload = {"operation": "reset-auth", "password": "test"}
+            consume = bootstrap._take_control_request
+            path.write_text(json.dumps(payload))
+            self.assertIsNone(consume("../" + ticket, "reset-auth"))
+            self.assertEqual(consume(ticket, "reset-auth"), payload)
+            self.assertIsNone(consume(ticket, "reset-auth"))
+            path.write_text(json.dumps(payload))
+            self.assertIsNone(consume(ticket, "bootstrap-restart"))
+            self.assertFalse(path.exists())
+            path.write_text(json.dumps(payload))
+            os.utime(path, (1, 1))
+            self.assertIsNone(consume(ticket, "reset-auth"))
+            path.write_bytes(b"broken")
+            self.assertIsNone(consume(ticket, "reset-auth"))
+
     def test_diagnostic_server_reuses_only_its_own_root_and_allows_explicit_process_restart(self):
         with self.environment() as (bootstrap, files, root):
             with patch.object(bootstrap, "_ensure_backend_files", side_effect=ConnectionError("original failure")):
@@ -191,6 +226,12 @@ class AndroidBackendLifecycleTest(unittest.TestCase):
             exited = threading.Event()
             with patch.object(bootstrap, "_exit_backend_process", side_effect=exited.set) as exit_process:
                 request = urllib.request.Request(f"http://127.0.0.1:{port}/android/bootstrap-restart", data=b"", method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as denied:
+                    urllib.request.urlopen(request, timeout=1)
+                self.assertEqual(denied.exception.code, 403)
+                ticket = "a" * 32
+                (files / (".baas-control-" + ticket)).write_text(json.dumps({"operation": "bootstrap-restart"}))
+                request.add_header("X-BAAS-Control", ticket)
                 with urllib.request.urlopen(request, timeout=1) as response:
                     self.assertEqual(json.load(response), {"ok": True, "restartScheduled": True})
                 self.assertTrue(exited.wait(1))

@@ -107,11 +107,11 @@ def prepare_service(app_dir: Path, repo_url: Optional[str], branch: str) -> None
         existing = subprocess.run(
             ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=app_dir
         )
-        checkout_args = ["git", "checkout", branch] if existing.returncode == 0 else [
-            "git", "checkout", "-b", branch, "FETCH_HEAD"
+        checkout_args = ["git", "checkout", "--no-overwrite-ignore", branch] if existing.returncode == 0 else [
+            "git", "checkout", "--no-overwrite-ignore", "-b", branch, "FETCH_HEAD"
         ]
         subprocess.run(checkout_args, cwd=app_dir, check=True)
-        subprocess.run(["git", "merge", "--ff-only", "FETCH_HEAD"], cwd=app_dir, check=True)
+        subprocess.run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "FETCH_HEAD"], cwd=app_dir, check=True)
     require_service(app_dir)
 
 

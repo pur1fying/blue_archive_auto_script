@@ -176,9 +176,6 @@ def handle_inventory_full(baas):
     if not matches_inventory_full_text(first):
         raise InventoryFull(False, "Notice text does not exactly match inventory full; no action.")
 
-    time.sleep(0.15)
-    if not baas.flag_run:
-        return False
     try:
         baas.update_screenshot_array()
         if not baas.flag_run:
@@ -210,9 +207,6 @@ def handle_inventory_full(baas):
         absent = 0
         for _ in range(5):
             if not baas.flag_run or time.monotonic() >= deadline:
-                break
-            time.sleep(0.15)
-            if not baas.flag_run:
                 break
             baas.update_screenshot_array()
             if not baas.flag_run:

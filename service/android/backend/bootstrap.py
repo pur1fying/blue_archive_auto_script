@@ -1308,7 +1308,6 @@ def _patch_android_startup_loading(root):
         "        # BAAS_ANDROID_STARTUP_LOADING_V1\n"
         "        if is_startup_loading(self):\n"
         "            fail_cnt = 0\n"
-        "            time.sleep(self.screenshot_interval)\n"
         "            continue\n" + needle, 1)
     compile(updated, str(path), "exec")
     path.write_text(updated, encoding="utf-8")
@@ -4062,95 +4061,75 @@ def _clear_backend_modules():
         pass
 
 
-def _scope_header(scope, name):
-    target = name.lower().encode("ascii")
-    for key, value in scope.get("headers") or []:
-        if key.lower() == target:
-            return value
+def _take_control_request(ticket, operation):
+    """Consume a short-lived request from the application's private files directory.
+
+    HTTP is only a wake-up signal. An untrusted loopback caller cannot supply
+    the password or create a request in the Android app's private directory.
+    """
+    directory = os.environ.get("BAAS_ANDROID_INTERNAL_FILES_DIR")
+    if not directory or not ticket or not re.fullmatch(r"[A-Za-z0-9]{32}", ticket):
+        return None
+    path = Path(directory) / (".baas-control-" + ticket)
+    try:
+        with path.open("rb") as stream:
+            modified = os.fstat(stream.fileno()).st_mtime
+            data = stream.read(4097)
+        # Only the reader which successfully removed the request may act on it.
+        path.unlink()
+        if len(data) > 4096 or not 0 <= time.time() - modified <= 15:
+            return None
+        payload = json.loads(data)
+    except (OSError, ValueError):
+        return None
+    if isinstance(payload, dict) and payload.get("operation") == operation:
+        return payload
     return None
 
 
-def _android_cors_headers(scope):
-    origin = _scope_header(scope, "origin") or b"http://tauri.localhost"
-    return [
-        (b"access-control-allow-origin", origin),
-        (b"access-control-allow-credentials", b"true"),
-        (b"access-control-allow-methods", b"POST, OPTIONS"),
-        (b"access-control-allow-headers", b"content-type"),
-    ]
-
-
-async def _send_json_response(send, payload, status=200, extra_headers=None):
+async def _send_json_response(send, payload, status=200):
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = [
         (b"content-type", b"application/json; charset=utf-8"),
         (b"content-length", str(len(body)).encode("ascii")),
     ]
-    if extra_headers:
-        headers.extend(extra_headers)
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
 
-async def _read_asgi_json_body(receive):
-    body = bytearray()
-    while True:
-        message = await receive()
-        if message.get("type") == "http.disconnect":
-            break
-        if message.get("type") != "http.request":
-            continue
-        body.extend(message.get("body") or b"")
-        if not message.get("more_body", False):
-            break
-    if not body:
-        return {}
-    return json.loads(bytes(body).decode("utf-8"))
-
-
-async def _handle_android_reset_auth(scope, receive, send):
-    cors_headers = _android_cors_headers(scope)
-    method = scope.get("method", "GET").upper()
-    if method == "OPTIONS":
-        await _send_json_response(send, {"ok": True}, extra_headers=cors_headers)
+async def _handle_android_control(scope, send, root, port):
+    operation = scope["path"].rsplit("/", 1)[-1]
+    if scope.get("method") != "POST":
+        await _send_json_response(send, {"ok": False}, status=405)
         return
-    if method != "POST":
-        await _send_json_response(
-            send,
-            {"ok": False, "error": "method not allowed"},
-            status=405,
-            extra_headers=cors_headers,
-        )
+    ticket = dict(scope.get("headers", ())).get(b"x-baas-control", b"")
+    payload = _take_control_request(ticket.decode("latin-1"), operation)
+    if payload is None:
+        await _send_json_response(send, {"ok": False}, status=403)
         return
-    try:
-        payload = await _read_asgi_json_body(receive)
-        password = str(payload.get("password") or "").strip()
-        if not password:
-            await _send_json_response(
-                send,
-                {"ok": False, "error": "password is required"},
-                status=400,
-                extra_headers=cors_headers,
-            )
-            return
-        from service.api.state import context
+    if operation == "bootstrap-restart":
+        await _send_json_response(send, {"ok": True, "restartScheduled": True})
+        _schedule_restart(root, port)
+        return
+    password = payload.get("password")
+    if not isinstance(password, str) or not password.strip():
+        await _send_json_response(send, {"ok": False}, status=400)
+        return
+    from service.api.state import context
 
-        state = await context.auth_manager.force_reset_password(
-            password,
-            reason="android_auto_password_reset",
-        )
-        await _send_json_response(
-            send,
-            {"ok": True, "pwd_epoch": state.pwd_epoch},
-            extra_headers=cors_headers,
-        )
-    except Exception as exc:
-        await _send_json_response(
-            send,
-            {"ok": False, "type": exc.__class__.__name__, "error": str(exc)},
-            status=500,
-            extra_headers=cors_headers,
-        )
+    state = await context.auth_manager.force_reset_password(
+        password.strip(), reason="android_auto_password_reset"
+    )
+    await _send_json_response(send, {"ok": True, "pwd_epoch": state.pwd_epoch})
+
+
+def _schedule_restart(root, port):
+    threading.Thread(
+        target=_delayed_restart,
+        args=(os.environ.get("BAAS_ANDROID_INTERNAL_FILES_DIR", ""), root, port, None),
+        name="baas-android-delayed-restart",
+        daemon=True,
+    ).start()
 
 
 # Builds the ASGI app and reserves a bootstrap-owned restart endpoint.
@@ -4180,17 +4159,9 @@ def _build_baas_asgi_app(root, port):
         service_app.openapi_schema = None
 
     async def app(scope, receive, send):
-        if scope.get("type") == "http" and scope.get("path") == "/android/reset-auth":
-            await _handle_android_reset_auth(scope, receive, send)
-            return
-        if scope.get("type") == "http" and scope.get("path") == "/android/bootstrap-restart":
-            await _send_json_response(send, {"ok": True, "restartScheduled": True})
-            threading.Thread(
-                target=_delayed_restart,
-                args=(os.environ.get("BAAS_ANDROID_INTERNAL_FILES_DIR", ""), root, port, None),
-                name="baas-android-delayed-restart",
-                daemon=True,
-            ).start()
+        if scope.get("type") == "http" and scope.get("path") in (
+                "/android/reset-auth", "/android/bootstrap-restart"):
+            await _handle_android_control(scope, send, root, port)
             return
         await service_app(scope, receive, send)
 
@@ -4240,13 +4211,11 @@ def _run_bootstrap_server(port, root, initial_status):
             if self.path != "/android/bootstrap-restart":
                 self.send_error(404)
                 return
+            if _take_control_request(self.headers.get("X-BAAS-Control"), "bootstrap-restart") is None:
+                self.send_error(403)
+                return
             self._json({"ok": True, "restartScheduled": True})
-            threading.Thread(
-                target=_delayed_restart,
-                args=(os.environ.get("BAAS_ANDROID_INTERNAL_FILES_DIR", ""), root, port, None),
-                name="baas-android-delayed-restart",
-                daemon=True,
-            ).start()
+            _schedule_restart(root, port)
 
         # Handles the json workflow.
         def _json(self, payload, status=200):

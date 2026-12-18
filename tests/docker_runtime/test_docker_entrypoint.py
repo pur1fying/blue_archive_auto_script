@@ -54,6 +54,20 @@ class DockerStartupTests(unittest.TestCase):
         self.git(repo, "commit", "-m", "Initial fixture")
         return repo
 
+    def test_startup_fast_forward_preserves_ignored_volume_data(self):
+        repo = self.make_repository()
+        (repo / ".gitignore").write_text("settings.json\n")
+        self.git(repo, "add", ".gitignore")
+        self.git(repo, "commit", "-m", "Ignore user data")
+        self.git(self.root, "clone", str(repo), str(self.app))
+        (self.app / "settings.json").write_text("local")
+        (repo / "settings.json").write_text("upstream")
+        self.git(repo, "add", "-f", "settings.json")
+        self.git(repo, "commit", "-m", "Start tracking a settings file")
+        with self.assertRaises(subprocess.CalledProcessError):
+            container.prepare_service(self.app, str(repo), "master")
+        self.assertEqual((self.app / "settings.json").read_text(), "local")
+
     def make_ocr_repository(self, machine=62):
         repo = self.root / "ocr-source"
         repo.mkdir()

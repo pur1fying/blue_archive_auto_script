@@ -72,9 +72,6 @@ def update_home_assets(baas):
     for _ in range(4):
         if not baas.flag_run:
             return True
-        time.sleep(0.5)
-        if not baas.flag_run:
-            return True
         baas.update_screenshot_array()
         for key, region in REGIONS.items():
             if key in recorded:
