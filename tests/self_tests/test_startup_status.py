@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, suppress
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 from service.channels import ProviderChannelHandler
@@ -116,3 +118,52 @@ class StartupStatusTests(unittest.IsolatedAsyncioTestCase):
             handler.cancel()
             with suppress(asyncio.CancelledError):
                 await handler
+
+    def test_service_startup_imports_defer_uiautomator_and_vision_modules(self):
+        """Importing service startup modules must not eagerly pull vision/UIAutomator stacks."""
+        repo_root = Path(__file__).resolve().parents[2]
+        probe = (
+            "import json, sys; "
+            "import service.app, service.context, service.android_modes, core.device.android_local; "
+            "forbidden = ("
+            "'core.device.uiautomator2_client', 'cv2', 'numpy', 'uiautomator2', 'adbutils', 'PIL', 'lxml'"
+            "); "
+            "loaded = [name for name in forbidden if name in sys.modules]; "
+            "print(json.dumps({'method': service.android_modes.ANDROID_LOCAL_METHOD, 'loaded': loaded}))"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        payload = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(payload["method"], "android_local")
+        self.assertEqual(payload["loaded"], [])
+
+    def test_android_local_adapters_resolve_u2_client_lazily(self):
+        """Instantiating fallback Android local adapters still binds U2Client.get_instance."""
+        from core.device.android_local import AndroidLocalControl, AndroidLocalScreenshot
+
+        calls = []
+
+        class _FakeU2Client:
+            @staticmethod
+            def get_instance(serial):
+                calls.append(serial)
+                return SimpleNamespace(
+                    click=lambda x, y: ("click", x, y),
+                    screenshot=lambda: "frame",
+                )
+
+        fake_module = ModuleType("core.device.uiautomator2_client")
+        fake_module.U2Client = _FakeU2Client
+        conn = SimpleNamespace(serial="127.0.0.1:7912")
+        with patch.dict(sys.modules, {"core.device.uiautomator2_client": fake_module}):
+            control = AndroidLocalControl(conn)
+            screenshot = AndroidLocalScreenshot(conn)
+
+        self.assertEqual(calls, ["127.0.0.1:7912", "127.0.0.1:7912"])
+        self.assertEqual(control.click(10, 20), ("click", 10, 20))
+        self.assertEqual(screenshot.screenshot(), "frame")
