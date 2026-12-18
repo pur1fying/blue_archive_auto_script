@@ -14,7 +14,7 @@ import stat
 import tempfile
 from typing import Any
 
-from .errors import PluginError, require
+from service.plugins.errors import PluginError, require
 
 MAX_REQUEST = 131072
 MAX_RESPONSE = 131072
@@ -41,7 +41,7 @@ def _prepare(root: Path, request: bytes) -> Path:
     try:
         # The APK helper loads this standard-library-only module directly. No
         # service imports, inherited backend objects or login environment.
-        (directory / "worker.py").write_bytes(Path(__file__).with_name("worker.py").read_bytes())
+        (directory / "worker.py").write_bytes((Path(__file__).parents[1] / "plugins" / "worker.py").read_bytes())
         descriptor = os.open(directory / "request.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(request)
@@ -112,7 +112,7 @@ class AndroidWorkerPool:
             except asyncio.CancelledError:
                 directory = await preparing
                 raise
-            starting = asyncio.create_task(asyncio.to_thread(bridge.start, slot, str(directory), str(package_dir)))
+            starting = asyncio.create_task(asyncio.to_thread(bridge.start, slot, str(directory.resolve()), str(package_dir.resolve())))
             try:
                 raw = await asyncio.shield(starting)
             except asyncio.CancelledError:

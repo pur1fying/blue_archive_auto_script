@@ -12,7 +12,7 @@ from unittest.mock import Mock, call, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATH = (REPO_ROOT / "service/android"
-                  / "android_backend/bootstrap.py")
+                  / "backend/bootstrap.py")
 
 # Minimal upstream behavior, including nested activation and unconditional force restore.
 GUARD_SOURCE = '''\
@@ -76,15 +76,22 @@ class AndroidOwnedDisplayGuardTest(unittest.TestCase):
         self.runtime.parent.mkdir()
 
     def install(self, source=GUARD_SOURCE):
-        self.runtime.write_text(source, encoding="utf-8")
-        self.bootstrap._patch_android_owned_display_resize_guard(self.root)
-        patched = self.runtime.read_text(encoding="utf-8")
+        if source is None:
+            text = (REPO_ROOT / "service/android/display.py").read_text(encoding="utf-8")
+            guard_node = next(node for node in ast.parse(text).body
+                              if isinstance(node, ast.ClassDef) and node.name == "DisplayResizeGuard")
+            patched = ast.get_source_segment(text, guard_node) + "\n"
+        else:
+            self.runtime.write_text(source, encoding="utf-8")
+            self.bootstrap._patch_android_owned_display_resize_guard(self.root)
+            patched = self.runtime.read_text(encoding="utf-8")
         namespace = {
             "os": os, "threading": threading, "_is_android_runtime": lambda: True, "is_android_runtime": lambda: True,
+            "is_android_native_capture": lambda: os.getenv("BAAS_ANDROID_NATIVE_CAPTURE") == "1",
             "Optional": __import__("typing").Optional, "Any": __import__("typing").Any,
         }
         exec(compile(patched, str(self.runtime), "exec"), namespace)
-        guard = namespace["_AndroidDisplayResizeGuard"]()
+        guard = (namespace.get("DisplayResizeGuard") or namespace["_AndroidDisplayResizeGuard"])()
         guard._shell = Mock(return_value="Physical size: 1080x2400")
         return guard, patched
 
@@ -167,13 +174,8 @@ class AndroidOwnedDisplayGuardTest(unittest.TestCase):
         self.assertEqual(self.runtime.read_text(encoding="utf-8"), source)
 
     def test_current_backend_guard_executes_with_native_and_legacy_modes(self):
-        text = (REPO_ROOT / "service/runtime.py").read_text(encoding="utf-8")
-        guard_node = next(node for node in ast.parse(text).body
-                          if isinstance(node, ast.ClassDef)
-                          and node.name == "_AndroidDisplayResizeGuard")
-        source = ast.get_source_segment(text, guard_node) + "\n"
-        self.assert_native_never_calls_shell(source)
-        self.assert_legacy_keeps_wm_behavior(source)
+        self.assert_native_never_calls_shell(None)
+        self.assert_legacy_keeps_wm_behavior(None)
 
     def test_support_installation_invokes_owned_display_protection(self):
         calls = []

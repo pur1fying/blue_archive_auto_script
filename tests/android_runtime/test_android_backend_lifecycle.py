@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
-BOOTSTRAP = ROOT / "service/android/android_backend/bootstrap.py"
+BOOTSTRAP = ROOT / "service/android/backend/bootstrap.py"
 
 
 def load_bootstrap():

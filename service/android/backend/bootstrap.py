@@ -1088,7 +1088,7 @@ def _write_installed_backend_sha(setup_path, sha, channel):
 # Handles the ensure android support files workflow.
 def _ensure_android_support_files(root):
     """Use the adapter shipped by the selected backend, even on first install."""
-    source = root / "service/android/android_backend/bootstrap.py"
+    source = root / "service/android/backend/bootstrap.py"
     if not source.is_file():
         # Backends released before the runtime split rely on the APK snapshot.
         return _install_android_support_files(root)
@@ -1107,23 +1107,26 @@ def _install_android_support_files(root):
             return
     except (OSError, ValueError):
         pass
-    _apply_bundled_android_overlay(root)
-    _patch_android_ocr_module_injection(root)
+    # Only older backends need service modules adapted on disk. Current
+    # versions implement these behaviors in service/android directly.
+    if not (root / "service/android/lifecycle.py").is_file():
+        _apply_bundled_android_overlay(root)
+        _patch_android_ocr_module_injection(root)
+        _patch_android_plugin_worker_paths(root)
+        _patch_android_ocr_session_readiness(root)
+        _patch_android_cafe_swipe_timing(root)
+        _patch_android_scrcpy_config_manager(root)
+        _patch_android_template_profile_filter(root)
+        _patch_android_scrcpy_service_injection(root)
+        _patch_android_native_capture_runtime(root)
+        _patch_android_owned_display_resize_guard(root)
     _patch_android_ocr_server_liveness(root)
     _patch_android_ocr_process_abi(root)
-    _patch_android_plugin_worker_paths(root)
     _reuse_android_ocr_prebuild(root)
-    _patch_android_ocr_session_readiness(root)
-    _patch_android_cafe_swipe_timing(root)
     _patch_scrcpy_virtual_display(root)
     _patch_android_scrcpy_mediacodec(root)
-    _patch_android_scrcpy_config_manager(root)
-    _patch_android_template_profile_filter(root)
-    _patch_android_scrcpy_service_injection(root)
     _patch_android_virtual_display_loading_detection(root)
     _write_android_runtime_injection(root)
-    _patch_android_native_capture_runtime(root)
-    _patch_android_owned_display_resize_guard(root)
     _patch_android_game_resource_update(root)
     _patch_android_inventory_full(root)
     _patch_android_startup_loading(root)
@@ -1699,10 +1702,12 @@ def _apply_bundled_android_overlay(root):
 def _activate_bundled_service_transport(root):
     # The installer stages files under .baas-next. Resolve helpers only after
     # activation, so no imports retain the temporary path or shadow updates.
-    package = root / "service/android/android_backend"
+    package = root / "service/android/backend"
     if (package / "bootstrap.py").is_file():
         import android_backend
         android_backend.__path__ = [str(package)]
+        os.environ.pop("BAAS_SERVICE_OVERLAY_ROOT", None)
+        return
     archive_path = _bundled_backend_archive()
     files_dir = os.environ.get("BAAS_ANDROID_INTERNAL_FILES_DIR", "").strip()
     if not files_dir:

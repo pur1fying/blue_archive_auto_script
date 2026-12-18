@@ -15,7 +15,9 @@ def load_android_cv2():
     # Exercise the wildcard export used by the embedded backend, including __all__.
     with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules):
         with patch.object(sys, "path", [directory, str(PYTHON_ROOT), *sys.path]):
-            from android_backend import bootstrap
+            import backend as android_backend
+            sys.modules["android_backend"] = android_backend
+            from backend import bootstrap
 
             bootstrap._write_cv2_stub(Path(directory))
             sys.modules.pop("cv2")

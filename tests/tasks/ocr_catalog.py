@@ -134,7 +134,7 @@ def scan(root):
                 continue
             if relative.startswith(("tests/", "develop_tools/", "docs/")) or '.example.' in relative:
                 category = "test_or_example"
-            elif relative.startswith("core/ocr/") or relative == "service/android_ocr_client.py":
+            elif relative.startswith("core/ocr/") or relative == "service/android/compat/android_ocr_client.py":
                 category = "ocr_engine_or_transport"
             else:
                 category = "game_ocr_call"

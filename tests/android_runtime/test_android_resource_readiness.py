@@ -11,7 +11,7 @@ from tests.android_runtime.test_android_bootstrap_preserve import load_bootstrap
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "service/android/android_backend/resource_readiness.py"
+SOURCE = ROOT / "service/android/backend/resource_readiness.py"
 
 
 def load_readiness():

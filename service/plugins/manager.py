@@ -415,7 +415,7 @@ class PluginManager:
         request = json_size({"entrypoint": action["entrypoint"], "input": inputs,
                              "context": {"api_version": 1, "plugin_id": job["plugin_id"], "config_id": job["config_id"], "settings": settings}}, 131072)
         if is_android_runtime():
-            from .android import AndroidWorkerPool
+            from service.android.plugins import AndroidWorkerPool
 
             if self._android_workers is None:
                 self._android_workers = AndroidWorkerPool()

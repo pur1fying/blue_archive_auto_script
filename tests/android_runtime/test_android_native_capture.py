@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULES = ROOT / "service/android/android_backend"
+MODULES = ROOT / "service/android/backend"
 
 
 def load(name):

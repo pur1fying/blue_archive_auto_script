@@ -4,7 +4,8 @@
 
 ## Layout
 
-- `service/android/android_backend/` provides the embedded Android runtime. Chaquopy uses `service/android/` as its Python source root. After installation the active backend supplies the Android adapters.
+- `service/android/` contains the Android HTTP routes, profile settings, display guard, lifecycle, plugin workers and archive updater. The four legacy `service.android_*` imports resolve lazily from `service/android/compat/`.
+- `service/android/backend/` contains the embedded bootstrap and its helpers. Chaquopy packages this directory as `android_backend` for compatibility with existing applications. After installation the active backend supplies the adapters.
 - `service/app.py`: FastAPI assembly, lifespan, CORS, and router registration.
 - `service/api/http.py`: `/auth/remember`, `/auth/logout`, `/health`.
 - `service/api/security.py`: websocket origin checks, handshake helpers, stream JSON helpers, and shared auth envelopes.

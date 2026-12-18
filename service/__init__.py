@@ -1,3 +1,11 @@
+from pathlib import Path as _Path
+
+# Resolve the old service.android_* names lazily, without importing OCR, device
+# drivers or Git libraries on desktop startup. The real service tree is last
+# when an older APK prepends its transport overlay.
+__path__.append(str(_Path(__path__[-1]) / "android" / "compat"))
+
+
 def set_log_format():
     import logging
     from datetime import datetime

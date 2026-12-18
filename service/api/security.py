@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import Request, WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, Request, WebSocket, WebSocketDisconnect
 
 from service.auth import (
     ActiveSession,
@@ -250,3 +251,14 @@ async def perform_business_resume(
         raise AuthenticationError("Client stream header is required")
     stream_box.init_pull(b64d(str(ready.get("client_header", ""))))
     return session, stream_box
+
+
+def require_loopback(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return
+    except ValueError:
+        if host == "localhost":
+            return
+    raise HTTPException(status_code=404, detail="Not found")

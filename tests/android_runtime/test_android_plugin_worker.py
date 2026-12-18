@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock
 
 
-HELPER = Path(__file__).resolve().parents[2] / "service/android/android_backend/plugin_worker.py"
+HELPER = Path(__file__).resolve().parents[2] / "service/android/backend/plugin_worker.py"
 BOOTSTRAP = HELPER.with_name("bootstrap.py")
 DRIVER = """import importlib.util, sys
 spec = importlib.util.spec_from_file_location('android_plugin_helper', sys.argv[1])

@@ -12,12 +12,13 @@ class RuntimeSelection(unittest.TestCase):
         source = Path(__file__).resolve().parents[2] / "service/android"
         with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules), patch.object(
                 sys, "path", [str(source), *sys.path]):
-            from android_backend import bootstrap
-            import android_backend
+            import backend as android_backend
+            sys.modules["android_backend"] = android_backend
+            from backend import bootstrap
 
             root = Path(temp)
             staging = root / ".baas-next"
-            package = staging / "service/android/android_backend"
+            package = staging / "service/android/backend"
             package.mkdir(parents=True)
             (package / "bootstrap.py").write_text(
                 "def _install_android_support_files(root): return root.name", encoding="utf-8")

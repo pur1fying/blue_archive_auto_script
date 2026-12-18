@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER = ROOT / "service/android/android_backend"
+ADAPTER = ROOT / "service/android/backend"
 
 
 def load(name):

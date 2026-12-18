@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATH = (
     REPO_ROOT
-    / "service" / "android" / "android_backend"
+    / "service" / "android" / "backend"
     / "bootstrap.py"
 )
 
