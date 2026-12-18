@@ -11,7 +11,7 @@ priority: P0
 ready: false
 deps:
   - "[[py-test-harness-ocr-catalog]]"
-updated: 2026-12-10
+updated: 2026-12-19
 tags:
   - baas-roadmap
   - p0
@@ -21,6 +21,8 @@ tags:
 
 ## 当前上下文与卡点
 
+- `Kiramei/baas-dev:fix/mission-lesson-recognition`（`ed2d94a08`）在后端维护国服任务、奖励及国日服日程识别。[客户端 #227](https://github.com/Kiramei/baas-tauri/pull/227) 已移除对应注入。MuMu 国服实测日程和 5-5 任务导航，录屏回放通过 29 区识别，日服未做真机验证。
+
 - **代码现状**：`blue_archive_auto_script` `master` @ `26263cc13`（`5c6c9f974`、`f4897c07c`、`03defb2ff` 制约解除决战多服与已通关卡片/原生语言 OCR 修复 + 937 行 `tests/core/test_final_restriction_rls.py`；`bb992be97` 国服主线 Vol.6 Ep9；`ab5881758` 国服普通/困难 `max_region=29`；`b2c44da13` 活动挑战/星级汇总表；`ea4c17126`/`9108c5abe`/`2b3f6c1c0`/`49d77b223` 日/国际服弹窗与大厅坐标更新）。
 
 ## 子任务清单
@@ -28,6 +30,7 @@ tags:
 - [x] 稳定化 5 服制约解除决战（`module/final_restriction_rls.py`）编队检测、战斗倍速/自动与跨赛季调度并补齐 937 行单测（`f4897c07c`, `03defb2ff`）
 - [x] 完成国服主线 Ep9、常规图 Area 29、活动挑战与三星完成度汇总、日/国际服新版大厅与一次性弹窗适配（`b2c44da13`..`ab5881758`）
 - [x] 建立 `tests/core/test_{activity_mission_challenge,final_restriction_rls,global_main_page_popups,jp_main_page_popups,lobby_and_bus_coords}.py` 核心回归套件
+- [x] 修正国服普通和困难任务识别、任务详情返回及奖励弹窗，日程全未知时限次重取画面
 
 ## 关联节点
 

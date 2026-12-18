@@ -382,7 +382,7 @@
     {
       "id": "node-py-frr-daily-modules-stabilize",
       "type": "text",
-      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配",
+      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配\n- 修正国服任务、奖励及国日服日程识别",
       "x": 56,
       "y": 5040,
       "width": 360,
