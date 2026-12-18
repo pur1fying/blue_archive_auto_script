@@ -34,7 +34,7 @@ def auto_scan_simulators(pid_detect: bool = False) -> Tuple[List[int], List[str]
     running_processes = get_running_processes()
 
     for process in running_processes:
-        process_name = process['name'].lower()
+        process_name = (process.get('name') or '').lower()
         simulator = check_simulator(process_name, SIMULATOR_LISTS)
         if simulator:
             pid_list.append(process['pid'])
@@ -52,6 +52,21 @@ def auto_scan_simulators(pid_detect: bool = False) -> Tuple[List[int], List[str]
         return pid_list, simulator_list
     else:
         return simulator_list
+
+
+def _list_adbutils_serials() -> List[str]:
+    try:
+        from adbutils import adb
+        devices = adb.list()
+    except Exception:
+        return []
+    serials: List[str] = []
+    for device in devices or []:
+        serial = getattr(device, 'serial', None)
+        state = getattr(device, 'state', None)
+        if serial and (state is None or state == 'device'):
+            serials.append(serial)
+    return serials
 
 
 def auto_search_adb_address() -> List[str]:
@@ -83,13 +98,15 @@ def auto_search_adb_address() -> List[str]:
 
     for pid, simulator in zip(pid_list, simulator_list):  # 使用 zip 将 pid 和对应的 simulator 配对
         cmdline = process_native_api("get_command_line_pid", str(pid))  # 返回类型 str
+        if not cmdline:
+            continue
         cmdline_no_quotes = cmdline.replace('"', '')  # 去掉引号
         cmdline_dict[simulator].append(cmdline_no_quotes)  # 直接添加到对应的字典中
 
     for simulator, matched_cmdlines in cmdline_dict.items():
         for cmdline in matched_cmdlines:
             multi_instance: Optional[str] = None
-            for validation_pattern in regex_patterns[simulator.lower()]:  # 按顺序检查正则表达式
+            for validation_pattern in regex_patterns.get(simulator.lower(), ()):  # 按顺序检查正则表达式
                 match = re.match(validation_pattern, cmdline)
                 if match:
                     if re.match(r'.*' + simulator + r'\s+', cmdline) or re.match(r'.*' + simulator, cmdline):
@@ -98,11 +115,15 @@ def auto_search_adb_address() -> List[str]:
                         multi_instance = match.group(1) if len(match.groups()) > 0 else None
                     break
             if simulator == 'bluestacks_nxt':
-                adb_address = f"127.0.0.1:{get_bluestacks_nxt_adb_port_id(multi_instance)}"
+                port = get_bluestacks_nxt_adb_port_id(multi_instance)
+                adb_address = f"127.0.0.1:{port}" if port else None
             elif simulator == 'bluestacks_nxt_cn':
-                adb_address = f"127.0.0.1:{get_bluestacks_nxt_adb_port_id(multi_instance, 'cn')}"
+                port = get_bluestacks_nxt_adb_port_id(multi_instance, 'cn')
+                adb_address = f"127.0.0.1:{port}" if port else None
             else:
                 adb_address = get_simulator_port(simulator, multi_instance)
-            adb_addresses.append(adb_address)
-    if adb_addresses:
-        return list(dict.fromkeys(adb_addresses))  # 使用字典去重
+            if adb_address:
+                adb_addresses.append(adb_address)
+    if not adb_addresses:
+        adb_addresses.extend(_list_adbutils_serials())
+    return list(dict.fromkeys(adb_addresses))  # 使用字典去重
