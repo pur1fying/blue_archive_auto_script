@@ -20,7 +20,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- `Kiramei/baas-dev:refactor/platform-python-runtime`（`b7c3cf7e7`）接管 Android 适配包、Darwin 共享内存及 Docker WebUI 入口和测试。Android 首装使用随 APK 构建的后端快照，安装后优先使用所选后端提供的适配器。Linux 验证 Android 213 项通过、1 项跳过，Docker 28 项通过。
+- `Kiramei/baas-dev:refactor/platform-python-runtime`（`88f0f2bca`）在 `service/android/` 统一维护配置、显示、生命周期、路由、插件和更新。引导包位于 `service/android/backend/`，旧版导入入口位于 `compat/`。同时接管 Darwin 共享内存及 Docker WebUI 入口和测试。Android 首装使用随 APK 构建的后端快照，安装后优先使用所选后端提供的适配器。Linux 验证 Android 213 项通过、1 项跳过，Docker 28 项通过。
 
 - [PR #661](https://github.com/pur1fying/blue_archive_auto_script/pull/661) 基于 `6eaf7a37`，Android 专项测试 8 项通过。`106c2827` 使用虚拟屏首帧初始化分辨率并跟随本地端口变化，跳过 ATX 检查和定时刷新。`cbd1c795` 让 Android OCR 安装兼容仅提供 `ResetMode` 的旧 APK，保留原生服务的 HTTP 就绪探测。
 - **历史基线**：`blue_archive_auto_script` `master` @ `26263cc13`（关键提交：`d624d0653` PR #430、`2da27c79a`/`53a8492da` Win+Linux SHM、`bb5e25850`/`9f662955d` 设备生命周期收归单 worker、`4ceb59e2a`/`1ffde3549` WebUI 配置快照同步、`d1965a225` PR #622 PyQt5 冻结与迁移提示）。
