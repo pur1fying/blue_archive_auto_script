@@ -136,6 +136,8 @@ class ServiceRuntime:
         self._lock: Optional[asyncio.Lock] = None
         self._main: Optional["Main"] = None
         self._main_lock = threading.Lock()
+        self._ocr_close_lock = threading.Lock()
+        self._closing = False
         self._event_map_inv: Dict[str, Dict[str, str]] = {}
         self._android = AndroidLifecycle()
         self._android_display_guard = DisplayResizeGuard()
@@ -184,6 +186,8 @@ class ServiceRuntime:
 
     def init_all_data(self, need_ocr_update_check=True):
         """Publish a terminal result even when OCR fails after the server starts listening."""
+        if self._closing:
+            return
         started = time.perf_counter()
         logger = logging.getLogger(__name__)
         self._initialization = {"status": "initializing", "stage": "runtime"}
@@ -216,7 +220,14 @@ class ServiceRuntime:
                 (time.perf_counter() - started) * 1000,
             )
             self._initialization = {"status": "ready", "stage": "runtime"}
-        self._status_bus.publish_threadsafe(self.initialization_status())
+        finally:
+            if self._closing:
+                try:
+                    self.close_ocr_sync()
+                except Exception:
+                    logger.exception("Failed to close late-initialized OCR server during shutdown")
+        if not self._closing:
+            self._status_bus.publish_threadsafe(self.initialization_status())
 
     def get_log_sources(self) -> List[Tuple[Any, str]]:
         """Return per-session logger queues with their provider scopes."""
@@ -480,6 +491,26 @@ class ServiceRuntime:
             results.append(await self.stop_scheduler(config_id))
         await run_blocking(self._android_display_guard.force_restore, None)
         return {"status": "stopped", "results": results}
+
+    def close_ocr_sync(self) -> None:
+        """Stop the managed OCR server child process; safe to call repeatedly."""
+        with self._ocr_close_lock:
+            with self._main_lock:
+                self._closing = True
+                main = self._main
+                ocr = getattr(main, "ocr", None) if main is not None else None
+            if ocr is None:
+                return
+            close = getattr(ocr, "close", None)
+            if callable(close):
+                close()
+            with self._main_lock:
+                if self._main is main and getattr(main, "ocr", None) is ocr:
+                    main.ocr = None
+
+    async def close_ocr(self) -> None:
+        """Stop the managed OCR server without blocking the event loop."""
+        await run_blocking(self.close_ocr_sync)
 
     async def solve_task(self, config_id: str, task_name: str, set_log=None, *, _plugin_cancel=None, _plugin_owner=None, _plugin_handler=None) -> Dict[str, Any]:
         """Run one BAAS task in a daemon worker thread.

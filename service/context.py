@@ -108,6 +108,10 @@ class ServiceContext:
             self._update_check_task = None
         with suppress(Exception):
             await self.runtime.stop_all_tasks()
+        try:
+            await self.runtime.close_ocr()
+        except Exception:
+            logging.getLogger(__name__).exception("Failed to close OCR server during shutdown")
         await self.log_manager.stop()
         logging.getLogger(__name__).info("Service context shutdown completed")
 
