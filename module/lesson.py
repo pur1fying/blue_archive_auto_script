@@ -345,26 +345,52 @@ def get_lesson_relationship_counts(self):
     return res
 
 
-def get_lesson_each_region_status(self):
-    y_list = [238, 391, 543]
+_LESSON_TILES = [(x, y) for y in (238, 391, 543) for x in (289, 643, 985)]
 
-    pd_lo = [[289,  y_list[0]], [643,  y_list[0]], [985,  y_list[0]],
-             [289,  y_list[1]], [643,  y_list[1]], [985,  y_list[1]],
-             [289,  y_list[2]], [643,  y_list[2]], [985,  y_list[2]]]
-    res = []
 
-    img_resized = resize_ss_image(self, (0, 0, 1280, 720))
-
-    for i in range(0, 9):
-        if color.rgb_in_range(self, pd_lo[i][0], pd_lo[i][1], 250, 255, 250, 255, 250, 255):
-            res.append(check_region_availability(i, img_resized))
-        elif color.rgb_in_range(self, pd_lo[i][0], pd_lo[i][1], 31, 160, 31, 160, 31, 160):
-            res.append("lock")
-        elif color.rgb_in_range(self, pd_lo[i][0], pd_lo[i][1], 197, 217, 197, 217, 195,215):
-            res.append("no activity")
+def _read_lesson_tiles(self, frame):
+    statuses = []
+    for i, (x, y) in enumerate(_LESSON_TILES):
+        if color.rgb_in_range(self, x, y, 250, 255, 250, 255, 250, 255):
+            statuses.append(check_region_availability(i, frame))
+        elif color.rgb_in_range(self, x, y, 31, 160, 31, 160, 31, 160):
+            statuses.append("lock")
+        elif color.rgb_in_range(self, x, y, 197, 217, 197, 217, 195, 215):
+            statuses.append("no activity")
         else:
-            res.append("unknown")
-    return res
+            statuses.append("unknown")
+    return statuses
+
+
+def get_lesson_each_region_status(self):
+    frame = resize_ss_image(self, (0, 0, 1280, 720))
+    statuses = _read_lesson_tiles(self, frame)
+    if self.server not in ("CN", "JP") or "unknown" not in statuses:
+        return statuses
+
+    # The popup title can appear before the tiles finish fading in.
+    for _ in range(2):
+        if not self.flag_run or not all(status == "unknown" for status in statuses):
+            break
+        self.update_screenshot_array()
+        if not picture.match_img_feature(self, "lesson_all-locations"):
+            continue
+        frame = resize_ss_image(self, (0, 0, 1280, 720))
+        statuses = _read_lesson_tiles(self, frame)
+
+    if not self.flag_run or "unknown" not in statuses or not picture.match_img_feature(self, "lesson_all-locations"):
+        return statuses
+
+    # Require a neutral near-white patch, not a single bright pixel.
+    for i, (x, y) in enumerate(_LESSON_TILES):
+        if statuses[i] != "unknown":
+            continue
+        patch = frame[y - 1:y + 2, x - 1:x + 2]
+        low, high = patch.min(axis=2), patch.max(axis=2)
+        if ((low >= 232) & (high - low <= 18)).sum() >= 6:
+            statuses[i] = check_region_availability(i, frame)
+    return statuses
+
 
 def check_region_availability(region_cnt, img):
     # Cover the portrait interior at the same height in every row,

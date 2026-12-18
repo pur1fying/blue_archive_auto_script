@@ -4,7 +4,7 @@ import json
 import time
 from typing import TYPE_CHECKING
 
-from core import image, picture, color
+from core import image, picture, color, main_page
 from core.image import swipe_search_target_str
 from module import main_story
 
@@ -83,7 +83,9 @@ def to_hard_event(self, skip_first_screenshot=False):
         "normal_task_sweep-complete": (643, 585),
         "normal_task_start-sweep-notice": (887, 164),
         "normal_task_unlock-notice": (887, 164),
-        "normal_task_task-info": (1128, 130),
+        "normal_task_task-info": main_page.SERVER_MAIN_PAGE_IMG_REACTIONS[self.server].get(
+            "normal_task_task-info", (1128, 130)
+        ),
         'normal_task_skip-sweep-complete': (643, 506),
         "purchase_ap_notice": (919, 165),
         "purchase_ap_notice-localized": (919, 165),
@@ -111,7 +113,9 @@ def to_normal_event(self: Baas_thread, skip_first_screenshot=False):
         "normal_task_sweep-complete": (643, 585),
         "normal_task_start-sweep-notice": (887, 164),
         "normal_task_unlock-notice": (887, 164),
-        "normal_task_task-info": (1128, 130),
+        "normal_task_task-info": main_page.SERVER_MAIN_PAGE_IMG_REACTIONS[self.server].get(
+            "normal_task_task-info", (1128, 130)
+        ),
         'normal_task_skip-sweep-complete': (643, 506),
         "purchase_ap_notice-localized": (919, 165),
         "purchase_ap_notice": (919, 165),
