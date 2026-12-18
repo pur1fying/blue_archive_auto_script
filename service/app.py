@@ -74,11 +74,20 @@ async def log_http_request(request: Request, call_next):
     )
     return response
 
+DEFAULT_CORS_ORIGIN_REGEX = (
+    r"^(?:"
+    r"https?://(localhost|tauri\.localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]"
+    r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?"
+    r"|tauri://localhost"
+    r")$"
+)
+
 app.add_middleware(
     CORSMiddleware,  # type: ignore
     allow_origin_regex=os.getenv(
         "BAAS_SERVICE_CORS_ORIGIN_REGEX",
-        r"^https?://(localhost|tauri\.localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$",
+        DEFAULT_CORS_ORIGIN_REGEX,
     ),
     allow_credentials=True,
     allow_methods=["*"],
