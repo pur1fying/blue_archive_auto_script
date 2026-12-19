@@ -137,6 +137,9 @@ class ServiceRuntime:
         self._main: Optional["Main"] = None
         self._main_lock = threading.Lock()
         self._ocr_close_lock = threading.Lock()
+        self._init_done = threading.Event()
+        self._init_done.set()
+        self._init_thread: Optional[threading.Thread] = None
         self._closing = False
         self._event_map_inv: Dict[str, Dict[str, str]] = {}
         self._android = AndroidLifecycle()
@@ -186,8 +189,11 @@ class ServiceRuntime:
 
     def init_all_data(self, need_ocr_update_check=True):
         """Publish a terminal result even when OCR fails after the server starts listening."""
-        if self._closing:
-            return
+        with self._main_lock:
+            if self._closing:
+                return
+            self._init_thread = threading.current_thread()
+            self._init_done.clear()
         started = time.perf_counter()
         logger = logging.getLogger(__name__)
         self._initialization = {"status": "initializing", "stage": "runtime"}
@@ -221,7 +227,12 @@ class ServiceRuntime:
             )
             self._initialization = {"status": "ready", "stage": "runtime"}
         finally:
-            if self._closing:
+            with self._main_lock:
+                closing = self._closing
+                if self._init_thread is threading.current_thread():
+                    self._init_thread = None
+                self._init_done.set()
+            if closing:
                 try:
                     self.close_ocr_sync()
                 except Exception:
@@ -492,11 +503,24 @@ class ServiceRuntime:
         await run_blocking(self._android_display_guard.force_restore, None)
         return {"status": "stopped", "results": results}
 
-    def close_ocr_sync(self) -> None:
+    def close_ocr_sync(
+        self,
+        *,
+        init_thread: Optional[threading.Thread] = None,
+        init_wait_timeout: float = 30.0,
+    ) -> None:
         """Stop the managed OCR server child process; safe to call repeatedly."""
+        with self._main_lock:
+            self._closing = True
+            active_init_thread = self._init_thread
+        current = threading.current_thread()
+        if init_thread is not None and init_thread is not current and init_thread.is_alive():
+            init_thread.join(timeout=init_wait_timeout)
+        elif active_init_thread is not None and active_init_thread is not current:
+            self._init_done.wait(timeout=init_wait_timeout)
+
         with self._ocr_close_lock:
             with self._main_lock:
-                self._closing = True
                 main = self._main
                 ocr = getattr(main, "ocr", None) if main is not None else None
             if ocr is None:
@@ -508,9 +532,19 @@ class ServiceRuntime:
                 if self._main is main and getattr(main, "ocr", None) is ocr:
                     main.ocr = None
 
-    async def close_ocr(self) -> None:
+    async def close_ocr(
+        self,
+        *,
+        init_thread: Optional[threading.Thread] = None,
+        init_wait_timeout: float = 30.0,
+    ) -> None:
         """Stop the managed OCR server without blocking the event loop."""
-        await run_blocking(self.close_ocr_sync)
+        await run_blocking(
+            lambda: self.close_ocr_sync(
+                init_thread=init_thread,
+                init_wait_timeout=init_wait_timeout,
+            )
+        )
 
     async def solve_task(self, config_id: str, task_name: str, set_log=None, *, _plugin_cancel=None, _plugin_owner=None, _plugin_handler=None) -> Dict[str, Any]:
         """Run one BAAS task in a daemon worker thread.

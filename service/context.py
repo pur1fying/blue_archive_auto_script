@@ -58,6 +58,7 @@ class ServiceContext:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._fs_task: Optional[asyncio.Task] = None
         self._update_check_task: Optional[asyncio.Task] = None
+        self._init_thread: Optional[threading.Thread] = None
         self.no_update = _setup_no_update(project_root)
         self.need_ocr_update_check = _env_bool(OCR_UPDATE_CHECK_ENV, True) and not self.no_update
 
@@ -86,12 +87,13 @@ class ServiceContext:
                 self._periodic_update_check(),
                 name="periodic-update-check",
             )
-        threading.Thread(
+        self._init_thread = threading.Thread(
             target=self.runtime.init_all_data,
             kwargs={"need_ocr_update_check": self.need_ocr_update_check},
             name="service-init-all-data",
             daemon=True,
-        ).start()
+        )
+        self._init_thread.start()
 
 
     async def shutdown(self) -> None:
@@ -108,8 +110,10 @@ class ServiceContext:
             self._update_check_task = None
         with suppress(Exception):
             await self.runtime.stop_all_tasks()
+        init_thread = self._init_thread
+        self._init_thread = None
         try:
-            await self.runtime.close_ocr()
+            await self.runtime.close_ocr(init_thread=init_thread)
         except Exception:
             logging.getLogger(__name__).exception("Failed to close OCR server during shutdown")
         await self.log_manager.stop()

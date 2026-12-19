@@ -92,10 +92,9 @@ class ServiceOcrShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ocr_mock.close.call_count, 2)
             self.assertIsNone(context.runtime._main.ocr)
 
-    async def test_shutdown_reaps_ocr_created_by_inflight_init_all_data(self) -> None:
+    async def test_shutdown_waits_for_inflight_init_all_data_and_reaps_ocr(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            loop = asyncio.get_running_loop()
-            runtime = ServiceRuntime(Path(tmp), loop)
+            context = ServiceContext(Path(tmp))
             init_entered = threading.Event()
             allow_init_finish = threading.Event()
             late_ocr = MagicMock()
@@ -110,26 +109,32 @@ class ServiceOcrShutdownTests(unittest.IsolatedAsyncioTestCase):
                     self.ocr = late_ocr
                     return True
 
-            runtime._main = FakeMain()
-            with patch.object(runtime, "_ensure_config"):
+            context.runtime._main = FakeMain()
+            with patch.object(context.runtime, "_ensure_config"), patch.object(
+                context.runtime, "stop_all_tasks", new_callable=AsyncMock
+            ), patch.object(context.log_manager, "stop", new_callable=AsyncMock):
                 init_thread = threading.Thread(
-                    target=runtime.init_all_data,
+                    target=context.runtime.init_all_data,
                     kwargs={"need_ocr_update_check": False},
                     daemon=True,
                 )
+                context._init_thread = init_thread
                 init_thread.start()
                 self.assertTrue(init_entered.wait(timeout=5))
 
-                # Shutdown runs while init_all_data has not assigned main.ocr yet.
-                await runtime.close_ocr()
+                # Shutdown starts while init_all_data has not assigned main.ocr yet;
+                # it must wait for the initializer rather than returning early.
+                shutdown_task = asyncio.create_task(context.shutdown())
+                await asyncio.sleep(0.05)
+                self.assertFalse(shutdown_task.done())
                 late_ocr.close.assert_not_called()
 
                 allow_init_finish.set()
-                await asyncio.to_thread(init_thread.join, 5)
+                await asyncio.wait_for(shutdown_task, timeout=5)
 
             self.assertFalse(init_thread.is_alive())
             late_ocr.close.assert_called_once()
-            self.assertIsNone(runtime._main.ocr)
+            self.assertIsNone(context.runtime._main.ocr)
 
     async def test_shutdown_skips_init_all_data_when_already_closing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
