@@ -39,9 +39,19 @@ class ScrcpyClient:
 
     def screenshot(self):
         with self._scrcpy_control_socket_lock:
-            # Wait new frame
+            # Wait new frame without 1ms busy-wait polling
             now = time.time()
-            while 1:
+            thread = self.connection
+            self.check_scrcpy_alive()
+            cond = getattr(thread, "_frame_cond", None)
+            if cond is not None:
+                with cond:
+                    while True:
+                        self.check_scrcpy_alive()
+                        if thread.last_frame_time > now:
+                            return thread.last_frame.copy()
+                        cond.wait(timeout=0.1)
+            while True:
                 time.sleep(0.001)
                 thread = self.connection
                 self.check_scrcpy_alive()
