@@ -56,6 +56,7 @@ class MacSharedMemorySession(_WindowsSession):
         self.base = base
         self._closed = False
         self._stop_signaled = False
+        self._local_stopping = False
         self._view = None
         self._fd = None
         self._owner_queue = None
@@ -188,7 +189,7 @@ class MacSharedMemorySession(_WindowsSession):
                 return
             if not events:
                 view = self._view
-                if self._closed or self._stop_signaled:
+                if self._closed or self._stop_signaled or self._local_stopping:
                     return
                 if view is not None:
                     try:
@@ -205,7 +206,8 @@ class MacSharedMemorySession(_WindowsSession):
                     self._wake_all_waiters()
                     return
                 if ev.filter == select.KQ_FILTER_READ:
-                    self._wake_all_waiters()
+                    if self._stop_signaled:
+                        self._wake_all_waiters()
                     return
 
     def _check_live(self) -> None:
@@ -304,7 +306,16 @@ class MacSharedMemorySession(_WindowsSession):
         """Call only after stopping and joining all workers, like the Win32 peer."""
         if self._closed:
             return
-        self.stop()
+        with self._owner_lock:
+            self._local_stopping = True
+            stop_w = self._stop_w if not self._stop_pipe_notified else None
+            if stop_w is not None:
+                self._stop_pipe_notified = True
+        if stop_w is not None:
+            try:
+                os.write(stop_w, b"\x01")
+            except OSError:
+                pass
         watcher = self._watcher_thread
         self._watcher_thread = None
         if watcher is not None and watcher.is_alive() and watcher is not threading.current_thread():
