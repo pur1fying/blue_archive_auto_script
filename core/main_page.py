@@ -81,7 +81,7 @@ MAIN_PAGE_IMG_REACTIONS = {
 
 SERVER_MAIN_PAGE_IMG_REACTIONS = {
     'CN': {
-        'normal_task_task-info': (1128, 110),
+        'normal_task_task-info': picture.NORMAL_TASK_INFO_CLOSE_BUTTON['CN'],
         'main_page_news': (1142, 104),
         'main_page_news2': (1142, 104),
         'main_page_net-work-unstable': (753, 500),

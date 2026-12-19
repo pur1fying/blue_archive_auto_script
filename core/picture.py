@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from core import color, image
 from core.color import match_rgb_feature
 from core.exception import RequestHumanTakeOver, FunctionCallTimeout, PackageIncorrect
-from module.main_story import set_acc_and_auto
 
 if TYPE_CHECKING:
     from core.Baas_thread import Baas_thread
@@ -185,6 +184,8 @@ def deal_with_pop_ups(self, pop_ups_rgb_reactions: dict = None, pop_ups_img_reac
         if color.match_rgb_feature(self, rgb_feature):
             self.logger.info("Found pop-ups RGB feature: " + rgb_feature)
             if rgb_feature == "fighting_feature":
+                from module.main_story import set_acc_and_auto
+
                 self.logger.info("Detected battle entry. Waiting for auto-battle to complete.")
                 set_acc_and_auto(self)
                 common_task_img_reactions = {
@@ -328,4 +329,11 @@ MAIN_PAGE_BUS_BUTTON = {
     'CN': (1195, 576),
     'JP': (1200, 640),
     'Global': (1200, 640),
+}
+
+# Mission navigation and the CN return-to-lobby path share the same close button.
+NORMAL_TASK_INFO_CLOSE_BUTTON = {
+    'CN': (1128, 110),
+    'JP': (1128, 130),
+    'Global': (1128, 130),
 }
