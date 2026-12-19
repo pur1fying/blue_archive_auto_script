@@ -40,6 +40,29 @@ def get_stage_data(self):
     return stage_data
 
 
+def _open_activity_from_lobby(self, region):
+    self.to_main_page()
+    if self.server == "CN":
+        # The lobby icon and banner rotate independently, so they can match on different frames.
+        pending = {"activity_enter1", "activity_enter3"}
+        deadline = time.monotonic() + 25
+        while self.flag_run and time.monotonic() < deadline:
+            if color.match_rgb_feature(self, "main_page"):
+                pending = {key for key in pending if not compare_image(self, key, threshold=0.9)}
+                if not pending:
+                    break
+            self.update_screenshot_array()
+        else:
+            if self.flag_run:
+                self.logger.warning(
+                    f"Skipping CN activity {self.current_game_activity}: lobby did not match "
+                    f"{sorted(pending)} within 25s. Check the active event and BAAS updates."
+                )
+            return False
+    to_activity(self, region, True)
+    return True
+
+
 def to_activity(self, region=None, skip_first_screenshot=False):
     rgb_possibles = {
         "reward_acquired": (640, 100),
@@ -129,8 +152,8 @@ def activity_sweep(self):
     self.logger.info("activity sweep times : " + str(times))
     if len(times) == 0:
         return True
-    self.to_main_page()
-    to_activity(self, "mission", True)
+    if not _open_activity_from_lobby(self, "mission"):
+        return True
     ap = self.get_ap()
     self.stage_data = get_stage_data(self)
     sweep_one_time_ap = self.stage_data["sweep_ap_cost_mission"]
@@ -324,8 +347,8 @@ def explore_activity_mission(self):
     mission_names = build_activity_task_name_list(total_mission)
     start_states: dict[int, tuple] = {}
     end_states: dict[int, tuple] = {}
-    self.to_main_page()
-    to_activity(self, "mission", True)
+    if not _open_activity_from_lobby(self, "mission"):
+        return True
     last_target_task = 1
     attempted_tasks = set()
     try:
@@ -424,8 +447,8 @@ def to_mission_task_info(self, target_index, total_mission):
 def explore_activity_story(self):
     self.stage_data = get_stage_data(self)
     total_story = self.stage_data["total_story"]
-    self.to_main_page()
-    to_activity(self, "story", True)
+    if not _open_activity_from_lobby(self, "story"):
+        return True
     last_target_task = 1
     while self.flag_run:
         plot = to_story_task_info(self, last_target_task, total_story)
@@ -484,8 +507,8 @@ def explore_activity_challenge(self):
     start_states: dict[int, tuple] = {}
     end_states: dict[int, tuple] = {}
 
-    self.to_main_page()
-    to_activity(self, "challenge", True)
+    if not _open_activity_from_lobby(self, "challenge"):
+        return True
     try:
         for task_key in active_tasks:
             if not self.flag_run:
@@ -513,8 +536,8 @@ def explore_activity_challenge(self):
             current_task_stage_data = stage_data[task_key]
             if not execute_grid_task(self, current_task_stage_data):
                 self.logger.error("Skipping task due to error.")
-                self.to_main_page()
-                to_activity(self, "challenge", True)
+                if not _open_activity_from_lobby(self, "challenge"):
+                    return True
                 continue
             main_story.auto_fight(self)
             if self.config.manual_boss:
