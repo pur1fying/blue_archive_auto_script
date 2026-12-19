@@ -30,7 +30,7 @@ MAPPING_BYTES = HEADER_BYTES + 2 * SLOT_COUNT * SLOT_BYTES
 HEADER = struct.Struct("<8sIIIIII")
 PACKET_HEADER = struct.Struct("<IBI")
 _U32 = struct.Struct("<I")
-SUPPORTED_PLATFORMS = ("win32", "linux")
+SUPPORTED_PLATFORMS = ("win32", "linux", "darwin")
 
 
 def object_name(base: str, suffix: str = "") -> str:
@@ -512,3 +512,5 @@ class _PosixSharedMemorySession(SharedMemorySession):
 
 if sys.platform.startswith("linux"):
     SharedMemorySession = _PosixSharedMemorySession
+elif sys.platform == "darwin":
+    from .shm_macos import MacSharedMemorySession as SharedMemorySession

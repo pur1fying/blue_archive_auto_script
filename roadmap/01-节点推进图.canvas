@@ -136,7 +136,7 @@
     {
       "id": "node-py-headless-service-transport",
       "type": "text",
-      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移\n- Android 原生首帧与 OCR 探测通过 8 项专项测试（#661）",
+      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移\n- 接管 Android、Docker WebUI 与 macOS 共享内存适配器",
       "x": 56,
       "y": 1484,
       "width": 360,
