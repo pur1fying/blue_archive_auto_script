@@ -17,6 +17,8 @@ import websockets
 from websockets import ClientConnection
 from websockets.exceptions import WebSocketException
 
+from core.device.adb_path import ensure_adb_path
+
 try:
     from adbutils import AdbDevice, AdbError, ForwardItem, adb_path
 except ModuleNotFoundError:  # pragma: no cover - remote control dependency is optional at import time
@@ -320,6 +322,7 @@ class ScrcpyClient:
         )
         if adb_path is None:
             raise RuntimeError("adb executable is unavailable")
+        ensure_adb_path()
 
         serial = getattr(self.device, "serial", None)
         if not serial:
