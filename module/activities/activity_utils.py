@@ -3,6 +3,7 @@ from __future__ import annotations
 import unicodedata
 
 from core.image import compare_image
+from core.utils import is_android_native_capture
 from module.explore_tasks.task_utils import *
 
 _SSS_STATE_LABELS = {
@@ -77,6 +78,8 @@ def to_activity(self, region=None, skip_first_screenshot=False):
         'normal_task_reward-acquired-confirm': (800, 660),
         "activity_exchange-confirm": (673, 603),
     }
+    if self.server == "CN" and is_android_native_capture():
+        img_possibles["activity_reward-acquired"] = rgb_possibles["reward_acquired"]
     img_ends = "activity_menu"
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
     if region is None:
@@ -527,6 +530,14 @@ def explore_activity_challenge(self):
     return True
 
 
+def _detect_activity_entry(self, rgb_ends, rgb_possibles, img_ends, img_possibles):
+    # A sparkle can cover the yellow RGB samples on the reward title.
+    if self.server == "CN" and is_android_native_capture():
+        img_ends = [*img_ends, "activity_reward-acquired"]
+    res = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
+    return "reward_acquired" if res == "activity_reward-acquired" else res
+
+
 def start_mission(self, attribute_str: str):
     rgb_possibles = {
         "story_spoiler_warning": (772, 658),
@@ -554,7 +565,7 @@ def start_mission(self, attribute_str: str):
         "activity_formation",
         "activity_self-formation",
     ]
-    res = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
+    res = _detect_activity_entry(self, rgb_ends, rgb_possibles, img_ends, img_possibles)
     if res in ("purchase_ap_notice", "purchase_ap_notice-localized"):
         return "inadequate_ap"
     if res == "reward_acquired":
@@ -608,7 +619,7 @@ def start_story(self):
         "plot_formation",
         "plot_self-formation",
     ]
-    res = picture.co_detect(self, rgb_ends, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=True)
+    res = _detect_activity_entry(self, rgb_ends, rgb_possibles, img_ends, img_possibles)
     if res in ("purchase_ap_notice", "purchase_ap_notice-localized"):
         return "inadequate_ap"
     if res in [

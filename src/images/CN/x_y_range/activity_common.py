@@ -1,6 +1,7 @@
 prefix = 'activity'
 path = 'activity/common'
 x_y_range = {
+    'reward-acquired': (494, 129, 786, 193),
     'story-fight-success-confirm': (602, 644, 677, 689),
     'play-guide': (535, 132, 656, 171),
     'menu': (103, 7, 300, 38),
