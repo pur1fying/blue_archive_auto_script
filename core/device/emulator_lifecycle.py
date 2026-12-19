@@ -1,7 +1,9 @@
 """Desktop emulator process lifecycle and post-run host actions."""
 
 import os
+import shlex
 import subprocess
+import sys
 import time
 
 import psutil
@@ -13,18 +15,49 @@ from core.notification import toast
 
 
 def extract_executable_name(file_path: str) -> str:
-    """Extract the executable filename for .exe or .lnk command paths."""
+    """Extract the executable process name from Windows, macOS, or POSIX paths."""
+    stripped = file_path.strip()
+    if not stripped:
+        return ""
+
     specific_extensions = ('.exe', '.lnk')
-    lower_path = file_path.lower()
+    lower_path = stripped.lower()
     last_pos = max((lower_path.rfind(ext) for ext in specific_extensions), default=-1)
-    if last_pos == -1:
-        return file_path.strip()
-    actual_path = file_path[:last_pos + 4]
-    return os.path.basename(actual_path)
+    if last_pos != -1:
+        actual_path = stripped[:last_pos + 4].strip('"\'')
+        return os.path.basename(actual_path.replace('\\', os.sep))
+
+    unquoted = stripped.strip('"\'')
+    normalized = os.path.normpath(unquoted)
+    if normalized.lower().endswith('.app'):
+        resolved = process_api.resolve_macos_app_executable(normalized)
+        if resolved:
+            return os.path.basename(resolved)
+        return os.path.splitext(os.path.basename(normalized))[0]
+
+    if os.path.exists(unquoted):
+        return os.path.basename(normalized)
+
+    try:
+        tokens = shlex.split(stripped)
+        candidate = tokens[0] if tokens else unquoted
+    except ValueError:
+        candidate = unquoted
+
+    normalized_candidate = os.path.normpath(candidate)
+    if normalized_candidate.lower().endswith('.app'):
+        resolved = process_api.resolve_macos_app_executable(normalized_candidate)
+        if resolved:
+            return os.path.basename(resolved)
+        return os.path.splitext(os.path.basename(normalized_candidate))[0]
+
+    return os.path.basename(normalized_candidate)
 
 
 def is_process_running(process_name: str) -> bool:
     """Return True if any active OS process matches ``process_name``."""
+    if not process_name:
+        return False
     for proc in psutil.process_iter(['pid', 'name']):
         if proc.info['name'] == process_name:
             return True
@@ -104,19 +137,27 @@ def exit_emulator(baas) -> bool:
 
 
 def shutdown_host(baas) -> None:
-    """Schedule a 60-second Windows host shutdown with a cancelable toast."""
+    """Schedule a host shutdown appropriate for the current OS."""
     try:
         baas.logger.info("Running shutdown")
-        subprocess.run(["shutdown", "-s", "-t", "60"])
-        answer = toast(
-            title='BAAS: Cancel Shutdown?',
-            body='All tasks have been completed: shutting down. Do you want to cancel?',
-            button='Cancel',
-            duration='long',
-        )
-        if answer == {'arguments': 'http:Cancel', 'user_input': {}}:
-            baas.logger.info("Shutdown cancelled")
-            subprocess.run(["shutdown", "-a"])
+        if sys.platform == "win32":
+            subprocess.run(["shutdown", "-s", "-t", "60"], check=True)
+            answer = toast(
+                title='BAAS: Cancel Shutdown?',
+                body='All tasks have been completed: shutting down. Do you want to cancel?',
+                button='Cancel',
+                duration='long',
+            )
+            if answer == {'arguments': 'http:Cancel', 'user_input': {}}:
+                baas.logger.info("Shutdown cancelled")
+                subprocess.run(["shutdown", "-a"], check=True)
+        elif sys.platform == "darwin":
+            subprocess.run(
+                ["osascript", "-e", 'tell application "System Events" to shut down'],
+                check=True,
+            )
+        else:
+            subprocess.run(["shutdown", "-h", "+1"], check=True)
     except Exception:
         baas.logger.error("Failed to shutdown. It may be due to a lack of administrator privileges.")
 

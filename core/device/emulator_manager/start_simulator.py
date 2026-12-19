@@ -30,10 +30,16 @@ def start_simulator_classic(simulator_type : str, multi_instance=None , return_s
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path, 0, winreg.KEY_READ) as key:
                     value, _ = winreg.QueryValueEx(key, value_name)
                 return value + 'HD-Player.exe'
-            except FileNotFoundError:
+            except (FileNotFoundError, ImportError, OSError):
                 return None
 
-        command = f""" "{bst_read_registry_key(region)}" --instance {find_display_name(multi_instance, read_registry_key(region))}"""
+        exe_path = bst_read_registry_key(region)
+        display_name = find_display_name(multi_instance, read_registry_key(region))
+        if not exe_path or not display_name:
+            if return_status == True:
+                return ["not_launched", None]
+            return None
+        command = f""" "{exe_path}" --instance {display_name}"""
         subprocess.Popen(command,shell=True)
         if return_status == True:
             if get_simulator_port(simulator_type,multi_instance) in adb_list:
