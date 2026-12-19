@@ -30,7 +30,7 @@ tags:
 - [x] 稳定化 5 服制约解除决战（`module/final_restriction_rls.py`）编队检测、战斗倍速/自动与跨赛季调度并补齐 937 行单测（`f4897c07c`, `03defb2ff`）
 - [x] 完成国服主线 Ep9、常规图 Area 29、活动挑战与三星完成度汇总、日/国际服新版大厅与一次性弹窗适配（`b2c44da13`..`ab5881758`）
 - [x] 建立 `tests/core/test_{activity_mission_challenge,final_restriction_rls,global_main_page_popups,jp_main_page_popups,lobby_and_bus_coords}.py` 核心回归套件
-- [x] 修正国服普通和困难任务识别及奖励弹窗，切换难度与返回主页共享任务详情关闭坐标，日程全未知时限次重取画面
+- [x] 修正国服普通和困难任务识别及奖励弹窗，在任务模块内共用切换难度时的详情关闭坐标，日程全未知时限次重取画面
 
 ## 关联节点
 
