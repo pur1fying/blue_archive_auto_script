@@ -31,7 +31,7 @@ _LIBC.shm_unlink.restype = ctypes.c_int
 # sem_open is variadic: two required arguments, followed by mode/value on create.
 _LIBC.sem_open.argtypes = [ctypes.c_char_p, ctypes.c_int]
 _LIBC.sem_open.restype = ctypes.c_void_p
-for _name in ("sem_trywait", "sem_post", "sem_close"):
+for _name in ("sem_wait", "sem_trywait", "sem_post", "sem_close"):
     getattr(_LIBC, _name).argtypes = [ctypes.c_void_p]
     getattr(_LIBC, _name).restype = ctypes.c_int
 _LIBC.sem_unlink.argtypes = [ctypes.c_char_p]
@@ -55,11 +55,17 @@ class MacSharedMemorySession(_WindowsSession):
     def __init__(self, base: str, *, create: bool = False, owner_pid: int | None = None) -> None:
         self.base = base
         self._closed = False
+        self._stop_signaled = False
         self._view = None
         self._fd = None
         self._owner_queue = None
         self._owner_dead = False
         self._owner_lock = threading.Lock()
+        self._stop_r = None
+        self._stop_w = None
+        self._stop_pipe_notified = False
+        self._watcher_thread = None
+        self._wake_events: list[threading.Semaphore] = []
         self._semaphores = {}
         self._owned_names = []
         self._owns_mapping_name = False
@@ -90,10 +96,17 @@ class MacSharedMemorySession(_WindowsSession):
             if header[:6] != (MAGIC, VERSION, HEADER_BYTES, SLOT_COUNT, SLOT_BYTES, MAX_PAYLOAD_BYTES):
                 raise ValueError("Shared-memory header does not match protocol version 1")
             self.owner_pid = header[6]
+            self._stop_r, self._stop_w = os.pipe()
+            os.set_inheritable(self._stop_r, False)
+            os.set_inheritable(self._stop_w, False)
             self._owner_queue = select.kqueue()
-            self._owner_queue.control([select.kevent(self.owner_pid, filter=select.KQ_FILTER_PROC,
-                                      flags=select.KQ_EV_ADD | select.KQ_EV_ENABLE,
-                                      fflags=select.KQ_NOTE_EXIT)], 0, 0)
+            self._owner_queue.control([
+                select.kevent(self.owner_pid, filter=select.KQ_FILTER_PROC,
+                              flags=select.KQ_EV_ADD | select.KQ_EV_ENABLE,
+                              fflags=select.KQ_NOTE_EXIT),
+                select.kevent(self._stop_r, filter=select.KQ_FILTER_READ,
+                              flags=select.KQ_EV_ADD | select.KQ_EV_ENABLE),
+            ], 0, 0)
             for key, suffix in _SUFFIXES.items():
                 name = self._name + suffix.encode("ascii")
                 initial = SLOT_COUNT if key.endswith("free") else 0
@@ -114,6 +127,12 @@ class MacSharedMemorySession(_WindowsSession):
                 # Tell the creator not to unlink the same names again on close:
                 # a new generation may already have reused them by that time.
                 self._write(40, _U32.pack(1))
+            self._watcher_thread = threading.Thread(
+                target=self._watch_owner_and_stop,
+                name="baas-shm-macos-watcher",
+                daemon=True,
+            )
+            self._watcher_thread.start()
         except BaseException:
             self.close()
             raise
@@ -125,7 +144,13 @@ class MacSharedMemorySession(_WindowsSession):
         self._view[offset:offset + len(payload)] = payload
 
     def new_wake_event(self):
-        return threading.Semaphore(0)
+        event = threading.Semaphore(0)
+        with self._owner_lock:
+            self._wake_events.append(event)
+            already_stopping = self._closed or self._stop_signaled or self._owner_dead
+        if already_stopping:
+            event.release()
+        return event
 
     def wake(self, event) -> None:
         event.release()
@@ -133,53 +158,170 @@ class MacSharedMemorySession(_WindowsSession):
     def wait_for_wake(self, event) -> None:
         self._acquire(event, 0xFFFFFFFF)
 
-    def _check_live(self) -> None:
-        if self._closed or _U32.unpack(self._read(36, 4))[0]:
-            raise ChannelClosed("Shared-memory session stopped")
-        # A dedicated lock also makes owner-death detection persistent if two
-        # workers check the queue at the same time, or the owner becomes a zombie.
+    def _wake_all_waiters(self, *, wake_peer: bool = False) -> None:
         with self._owner_lock:
-            if not self._owner_dead:
-                self._owner_dead = bool(self._owner_queue.control(None, 1, 0))
-            if self._owner_dead:
-                raise ChannelClosed("Shared-memory owner process exited")
+            if self._closed:
+                return
+            events = list(self._wake_events)
+            sem_keys = ["r2p_used"]
+            if wake_peer or self._owns_mapping_name:
+                sem_keys.append("p2r_used")
+            handles = [self._semaphores[k] for k in sem_keys if k in self._semaphores]
+        for event in events:
+            event.release()
+        for handle in handles:
+            _LIBC.sem_post(handle)
+
+    def _watch_owner_and_stop(self) -> None:
+        queue = self._owner_queue
+        if queue is None:
+            return
+        while True:
+            try:
+                # 250ms timeout preserves compatibility with older peers that set
+                # the shared stop word without posting r2p_used, while cutting
+                # idle wakeups from 1000+/s to 4/s.
+                events = queue.control(None, 2, 0.25)
+            except InterruptedError:
+                continue
+            except (OSError, ValueError):
+                return
+            if not events:
+                view = self._view
+                if self._closed or self._stop_signaled:
+                    return
+                if view is not None:
+                    try:
+                        if _U32.unpack(view[36:40])[0]:
+                            self._wake_all_waiters()
+                            return
+                    except (ValueError, BufferError):
+                        return
+                continue
+            for ev in events:
+                if ev.filter == select.KQ_FILTER_PROC:
+                    with self._owner_lock:
+                        self._owner_dead = True
+                    self._wake_all_waiters()
+                    return
+                if ev.filter == select.KQ_FILTER_READ:
+                    self._wake_all_waiters()
+                    return
+
+    def _check_live(self) -> None:
+        if self._closed or self._stop_signaled or _U32.unpack(self._read(36, 4))[0]:
+            raise ChannelClosed("Shared-memory session stopped")
+        if self._owner_dead:
+            raise ChannelClosed("Shared-memory owner process exited")
 
     def _acquire(self, semaphore, timeout: int) -> bool:
-        deadline = None if timeout == 0xFFFFFFFF else time.monotonic() + timeout / 1000
-        while True:
-            self._check_live()
-            if isinstance(semaphore, threading.Semaphore):
-                acquired = semaphore.acquire(blocking=False)
-            else:
-                result = _LIBC.sem_trywait(semaphore)
-                acquired = result == 0
-                if not acquired and ctypes.get_errno() not in (errno.EAGAIN, errno.EINTR):
-                    raise _error("sem_trywait")
-            if acquired:
+        self._check_live()
+        if isinstance(semaphore, threading.Semaphore):
+            if semaphore.acquire(blocking=False):
                 self._check_live()
                 return True
-            if deadline is not None and time.monotonic() >= deadline:
+            if timeout == 0:
                 return False
-            # macOS has no sem_timedwait. Avoid spinning or an uninterruptible
-            # sem_wait while still noticing stop/owner death promptly.
-            time.sleep(0.001)
+            if timeout == 0xFFFFFFFF:
+                # Unblocked instantaneously by wake(), stop(), or owner-exit watcher.
+                semaphore.acquire()
+                self._check_live()
+                return True
+            deadline = time.monotonic() + timeout / 1000
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                if semaphore.acquire(timeout=min(remaining, 0.05)):
+                    self._check_live()
+                    return True
+                self._check_live()
+
+        result = _LIBC.sem_trywait(semaphore)
+        if result == 0:
+            self._check_live()
+            return True
+        if ctypes.get_errno() not in (errno.EAGAIN, errno.EINTR):
+            raise _error("sem_trywait")
+        if timeout == 0:
+            return False
+
+        if timeout == 0xFFFFFFFF:
+            # Block in kernel with zero idle wakeups; stop() and the kqueue
+            # owner-exit watcher post this semaphore after flagging shutdown.
+            while True:
+                self._check_live()
+                res = _LIBC.sem_wait(semaphore)
+                if res == 0:
+                    self._check_live()
+                    return True
+                if ctypes.get_errno() == errno.EINTR:
+                    continue
+                raise _error("sem_wait")
+
+        deadline = time.monotonic() + timeout / 1000
+        delay = 0.001
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 0.02)
+            self._check_live()
+            res = _LIBC.sem_trywait(semaphore)
+            if res == 0:
+                self._check_live()
+                return True
+            if ctypes.get_errno() not in (errno.EAGAIN, errno.EINTR):
+                raise _error("sem_trywait")
 
     def _release(self, key: str) -> None:
         if _LIBC.sem_post(self._semaphores[key]) != 0:
             raise _error("sem_post")
 
     def stop(self) -> None:
-        if not self._closed and self._view is not None:
-            self._write(36, _U32.pack(1))
+        with self._owner_lock:
+            if self._closed:
+                return
+            self._stop_signaled = True
+            stop_w = self._stop_w if not self._stop_pipe_notified else None
+            if stop_w is not None:
+                self._stop_pipe_notified = True
+            view = self._view
+        if view is not None:
+            try:
+                view[36:40] = _U32.pack(1)
+            except (ValueError, BufferError):
+                pass
+        if stop_w is not None:
+            try:
+                os.write(stop_w, b"\x01")
+            except OSError:
+                pass
+        self._wake_all_waiters(wake_peer=True)
 
     def close(self) -> None:
         """Call only after stopping and joining all workers, like the Win32 peer."""
         if self._closed:
             return
-        self._closed = True
-        if self._owner_queue is not None:
-            self._owner_queue.close()
-            self._owner_queue = None
+        self.stop()
+        watcher = self._watcher_thread
+        self._watcher_thread = None
+        if watcher is not None and watcher.is_alive() and watcher is not threading.current_thread():
+            watcher.join(timeout=2.0)
+        with self._owner_lock:
+            self._closed = True
+            stop_r, self._stop_r = self._stop_r, None
+            stop_w, self._stop_w = self._stop_w, None
+            queue, self._owner_queue = self._owner_queue, None
+        for fd in (stop_r, stop_w):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        if queue is not None:
+            queue.close()
         if self._view is not None:
             if _U32.unpack(self._read(40, 4))[0]:
                 self._owns_mapping_name = False
