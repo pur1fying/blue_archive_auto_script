@@ -28,7 +28,9 @@ def _zip_directory(src_files: list[tuple[Path, str]], out_zip: Path) -> int:
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for src, arcname in sorted(src_files, key=lambda x: x[1]):
-            zf.write(src, arcname=arcname)
+            info = zipfile.ZipInfo(arcname, date_time=(2026, 12, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, src.read_bytes())
     return len(src_files)
 
 

@@ -17,7 +17,7 @@ from core.matcher.crafting_matcher import CREATE_BAR_POSSIBLE_X, CREATE_BAR_TO_S
 from core.matcher.engine import composite_bgr, imread_unicode, is_dimmed_student_card
 from core.matcher.lesson_matcher import LESSON_ROOM_SLOT_BBOXES
 from core.matcher.scroll_locator import locate_scrollable_slots
-from develop_tools.icon_matcher.common import DEFAULT_DATASET_DIR, FrameCache, REPO_ROOT
+from develop_tools.icon_matcher.common import DEFAULT_DATASET_DIR, DEFAULT_HF_REPO, FrameCache, REPO_ROOT
 
 
 def _build_native_tpl_bank(matcher) -> dict[str, np.ndarray]:
@@ -311,7 +311,86 @@ def run_eval(args: argparse.Namespace) -> int:
             if vals:
                 print(f"  {lbl:22s}: med={np.median(vals):5.2f} ms | mean={np.mean(vals):5.2f} ms (frames={len(vals)})")
 
-    passed = (tot["top1"] == tot["n"]) and (tot["far"] == 0) and (oog_far == 0) and (tot["bdiff"] == 0) and zero_bias_ok
+    holdout_ok = True
+    holdout_dir = Path(args.holdout_lesson).resolve() if args.holdout_lesson else (DEFAULT_HF_REPO / "ui_benchmark" / "lesson_holdout_20261219")
+    holdout_ref_file = holdout_dir / "eval_reference" / "holdout_slots.json"
+    if not args.skip_holdout and holdout_ref_file.is_file():
+        href = json.loads(holdout_ref_file.read_text(encoding="utf-8"))
+        h_fc = FrameCache(holdout_dir / "raw")
+        h_by_frame: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for s in href.get("lesson_all_locations_slots", []):
+            h_by_frame[s["image_relpath"]].append(s)
+        h_avail_n = h_avail_m = h_avail_far = h_done_n = h_done_m = h_done_far = h_bdiff = h_exp = 0
+        h_lat: list[float] = []
+        h_shifts: list[tuple[float, float]] = []
+        h_gl_preds: dict[tuple[str, int, int, int], str | None] = {}
+        for rel, items in sorted(h_by_frame.items()):
+            fr = h_fc.get(rel)
+            bboxes = [LESSON_ROOM_SLOT_BBOXES[int(s["room_id"])][int(s["pos_in_room"])] for s in items]
+            t0 = time.perf_counter()
+            bres = m_lesson.match_slots_batch(fr, bboxes)
+            h_lat.append((time.perf_counter() - t0) * 1000.0)
+            sres = [m_lesson.match_slot(fr, bb) for bb in bboxes] if args.check_batch_equiv else [None] * len(bboxes)
+            for s, bb, br, sr in zip(items, bboxes, bres, sres):
+                gt_c = cat.canonical_student_uid(s["gt_uid"])
+                pr_c = cat.canonical_student_uid(br.pred_uid) if br.pred_uid else None
+                if br.expanded_window:
+                    h_exp += 1
+                if sr is not None:
+                    sp_c = cat.canonical_student_uid(sr.pred_uid) if sr.pred_uid else None
+                    if sp_c != pr_c:
+                        h_bdiff += 1
+                if s["server"].startswith("Global_"):
+                    h_gl_preds[(s["server"], int(s["region_index"]), int(s["room_id"]), int(s["pos_in_room"]))] = pr_c
+                is_av = s.get("room_status") == "available"
+                if is_av:
+                    h_avail_n += 1
+                    if br.status == "MATCH":
+                        if pr_c == gt_c:
+                            h_avail_m += 1
+                        else:
+                            h_avail_far += 1
+                    if not args.skip_zero_bias and s["gt_uid"] in tpl_banks["lesson"]:
+                        _, _, sdx, sdy = _subpixel_shift(fr, bb, tpl_banks["lesson"][s["gt_uid"]], m_lesson.native_mask)
+                        h_shifts.append((sdx, sdy))
+                else:
+                    h_done_n += 1
+                    if br.status == "MATCH":
+                        if pr_c == gt_c:
+                            h_done_m += 1
+                        else:
+                            h_done_far += 1
+        h_oog_n = len(href.get("openset_r0_slots", []))
+        h_oog_far = sum(
+            1 for s in href.get("openset_r0_slots", [])
+            if m_craft.match_slot(h_fc.get(s["image_relpath"]), tuple(s["bbox"])).status == "MATCH"
+        )
+        gl_keys = sorted({(k[1], k[2], k[3]) for k in h_gl_preds})
+        gl_ok = sum(
+            1 for reg, rm, pos in gl_keys
+            if len({h_gl_preds[(srv, reg, rm, pos)] for srv in ("Global_en-us", "Global_zh-tw", "Global_ko-kr") if (srv, reg, rm, pos) in h_gl_preds}) == 1
+        )
+        h_zb_ok = True
+        h_zb_str = "skipped"
+        if h_shifts:
+            h_arr = np.asarray(h_shifts, dtype=np.float64)
+            h_mx, h_my = float(np.median(h_arr[:, 0])), float(np.median(h_arr[:, 1]))
+            h_zb_ok = abs(h_mx) <= 0.30 and abs(h_my) <= 0.30
+            h_zb_str = f"({h_mx:+.3f}, {h_my:+.3f}) [{'PASS' if h_zb_ok else 'FAIL'}]"
+        print("\n=== UNSEEN LESSON HOLDOUT WAVE (2026-12-19, 89 PNGs) ===")
+        print(
+            f"  Available rooms : {h_avail_m}/{h_avail_n} MATCH ({100*h_avail_m/max(h_avail_n,1):.2f}%) "
+            f"| FAR={h_avail_far} | Done(dark)={h_done_m}/{h_done_n} (FAR={h_done_far})"
+        )
+        print(
+            f"  Global 3-lang   : {gl_ok}/{len(gl_keys)} | Open-Set R0 FAR={h_oog_far}/{h_oog_n} "
+            f"| Exp6px={h_exp} | BatchDiff={h_bdiff} | med_sub={h_zb_str}"
+        )
+        if args.benchmark_latency and h_lat:
+            print(f"  Holdout latency : med={np.median(h_lat):5.2f} ms | mean={np.mean(h_lat):5.2f} ms (frames={len(h_lat)})")
+        holdout_ok = (h_avail_m == h_avail_n) and (h_avail_far == 0) and (h_done_far == 0) and (h_oog_far == 0) and (h_bdiff == 0) and (gl_ok == len(gl_keys)) and h_zb_ok
+
+    passed = (tot["top1"] == tot["n"]) and (tot["far"] == 0) and (oog_far == 0) and (tot["bdiff"] == 0) and zero_bias_ok and holdout_ok
     print(f"\n[eval] OVERALL GATE: {'PASS' if passed else 'FAIL'}")
     return 0 if passed else 1
 
@@ -319,6 +398,8 @@ def run_eval(args: argparse.Namespace) -> int:
 def register_subparser(subparsers: argparse._SubParsersAction) -> None:
     p = subparsers.add_parser("eval", help="Run 5-server GT regression, zero-bias gate, batch equivalence, and latency benchmark.")
     p.add_argument("--dataset-dir", default=str(DEFAULT_DATASET_DIR), help="Path to multi_ui_v2 GT dataset.")
+    p.add_argument("--holdout-lesson", default=None, help="Optional path to lesson_holdout_20261219 dataset.")
+    p.add_argument("--skip-holdout", action="store_true", help="Skip unseen Lesson holdout wave evaluation.")
     p.add_argument("--check-batch-equiv", action="store_true", help="Compare match_slots_batch() against per-slot match_slot().")
     p.add_argument("--benchmark-latency", action="store_true", help="Print per-frame batched latency statistics.")
     p.add_argument("--skip-zero-bias", action="store_true", help="Skip native-res subpixel shift scan for faster accuracy-only runs.")
