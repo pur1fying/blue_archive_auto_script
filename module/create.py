@@ -1,6 +1,10 @@
 import re
 
 from core import color, image, picture
+from core.matcher import get_matcher_bank
+from core.matcher.crafting_matcher import match_crafting_slot_at_bar
+from core.matcher.mask_standards import ensure_720p
+from core.matcher.scroll_locator import estimate_x_shift
 from core.utils import build_possible_string_dict_and_length, most_similar_string
 
 
@@ -859,79 +863,91 @@ def swipe_item_list_get_y_diff(self, item_lines_y):
 
 
 def item_recognize(self, check_state):
+    """Recognize visible crafting material slots using the shared M5 icon matcher."""
     get_item_position(self, check_state)
     items = check_state.current_item_state
     item_lines_y = check_state.current_recorded_y_list
     last_checked_y = check_state.last_check_y
     self.logger.info("detected item row y : " + str(item_lines_y))
     self.logger.info("last checked y : " + str(last_checked_y))
+
+    matcher_bank = get_matcher_bank()
+    frame_720 = ensure_720p(self.latest_img_array)
+    crafting_profile = matcher_bank.get_profile("crafting")
+    is_multipage = (
+        len(item_lines_y) >= 3
+        or check_state.last_check_y > 0
+        or check_state.swipe_no_change_cnt > 0
+        or len(check_state.exist_item_list) >= 12
+    )
+    x_shift = estimate_x_shift(frame_720, crafting_profile, is_multipage=is_multipage)
+    known_materials = self.static_config.create_material_information
+
     temp = 0
     log_name_list = []
     log_quantity_list = []
     quantity_updated = False
-    threshold = 0.8
     for i in range(0, len(item_lines_y)):
         if item_lines_y[i][0] - check_state.last_check_y <= 10:
             temp += item_lines_y[i][1]
             continue
         y = item_lines_y[i][0]
         for j in range(0, item_lines_y[i][1]):
+            if not self.flag_run:
+                break
             p = items[temp + j]["detected_position"]
             item_image_region = get_item_image_region(p[0], y)
             if item_image_region[1] <= 140:
                 continue
             item_holding_quantity_region = get_item_holding_quantity_region(p[0], y)
             usability = items[temp + j]["usability"]
-            name = check_state.next_possible_item_name()
-            compare_img_name = "create_" + name
-            if usability == 2:
-                compare_img_name += "-Used-Up"
-            max_similarity = 0
-            max_idx = 0
-            holding_quantity = 0
-            # detect name
-            while self.flag_run:
-                pos, max_val = image.search_in_area(self, compare_img_name, item_image_region, threshold, 10,
-                                                    ret_max_val=True)
-                if max_val < threshold:
-                    if max_val > max_similarity:
-                        max_similarity = max_val
-                        max_idx = check_state.last_checked_idx - 1
-                    name = check_state.next_possible_item_name()
-                    if name is None:
-                        break
-                    compare_img_name = "create_" + name
-                    if usability == 2:
-                        compare_img_name += "-Used-Up"
-                    continue
-                if usability == 1:
-                    holding_quantity = get_item_holding_quantity(self, item_holding_quantity_region, name)
-                elif usability == 2:
-                    self.logger.info("Item : [ " + name + " ] is used up.Set holding quantity to 0.")
-                break
+
+            name, match_res = match_crafting_slot_at_bar(
+                frame_720,
+                p[0],
+                y,
+                is_multipage=is_multipage,
+                x_shift=x_shift,
+                bank=matcher_bank,
+            )
             if name is None:
-                if max_similarity >= 0.5:
-                    check_state.last_checked_idx = max_idx + 1
-                    name = check_state.check_item_order[max_idx]
-                    holding_quantity = get_item_holding_quantity(self, item_holding_quantity_region, name)
-                    self.logger.info("Predict : " + name)
-                    self.logger.info("Similarity : " + str(round(max_similarity, 3)))
-                else:
-                    self.logger.warning("Could't detect item type at " + str(p))
-                    check_state.last_checked_idx = 0
-                    log_name_list.append("UNKNOWN")
-                    continue
+                self.logger.warning(
+                    f"Couldn't detect item type at {p} "
+                    f"(top1={match_res.top1_uid}, s1={match_res.score1:.3f}, margin={match_res.margin:.3f})"
+                )
+                log_name_list.append("UNKNOWN")
+                log_quantity_list.append(0)
+                continue
+
+            if usability == 1:
+                holding_quantity = get_item_holding_quantity(self, item_holding_quantity_region, name)
+            elif usability == 2:
+                holding_quantity = 0
+                self.logger.info("Item : [ " + name + " ] is used up.Set holding quantity to 0.")
+            else:
+                holding_quantity = 0
+
             items[temp + j]["holding_quantity"] = holding_quantity
-            self.config.create_item_holding_quantity[name] = holding_quantity
-            quantity_updated = True
             log_name_list.append(name)
             log_quantity_list.append(holding_quantity)
-            item_invisible = check_state.pop_checked_item(items[temp + j])
-            if len(item_invisible) > 0:  # game will hide item you don't have
-                self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
-                self.logger.info("Set holding quantity to 0.")
-                for invisible_item_name in item_invisible:
-                    self.config.create_item_holding_quantity[invisible_item_name] = 0
+
+            if name not in known_materials:
+                self.logger.info(f"Skipping material absent from create_material_information : [ {name} ]")
+                continue
+
+            self.config.create_item_holding_quantity[name] = holding_quantity
+            quantity_updated = True
+
+            if name in check_state.check_item_order:
+                check_state.last_checked_idx = check_state.check_item_order.index(name) + 1
+                item_invisible = check_state.pop_checked_item(items[temp + j])
+                if len(item_invisible) > 0:  # game hides items with zero stock
+                    self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
+                    self.logger.info("Set holding quantity to 0.")
+                    for invisible_item_name in item_invisible:
+                        self.config.create_item_holding_quantity[invisible_item_name] = 0
+            else:
+                check_state.now_exist_item_info[name] = items[temp + j].copy()
         check_state.last_check_y = y
         temp += item_lines_y[i][1]
     if quantity_updated:
