@@ -136,7 +136,7 @@
     {
       "id": "node-py-headless-service-transport",
       "type": "text",
-      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移\n- Android 原生首帧与 OCR 探测通过 8 项专项测试（#661）",
+      "text": "### [[py-headless-service-transport|无头 FastAPI 服务、4 逻辑通道（HTTP/WS/Pipe/SHM）与旧 PyQt5 冻结迁移]]\n`P0` `@Kiramei` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 交付无头 FastAPI、WS/Pipe/SHM 4 通道与单 worker 线程\n- 冻结旧 PyQt5 `gui/`，配置与 dataclass 保持零漂移\n- 接管 Android、Docker WebUI 与 macOS 共享内存适配器",
       "x": 56,
       "y": 1484,
       "width": 360,
@@ -382,7 +382,7 @@
     {
       "id": "node-py-frr-daily-modules-stabilize",
       "type": "text",
-      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (3/3)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配",
+      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (5/5)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配（含国服活动结束提醒）\n- 共用任务详情关闭坐标并补判国服 Android 活动奖励标题",
       "x": 56,
       "y": 5040,
       "width": 360,

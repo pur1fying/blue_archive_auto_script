@@ -301,6 +301,7 @@ GAME_ONE_TIME_POP_UPS = {
         'main_page_news': (1142, 104),
         'main_page_news2': (1142, 104),
         'main_page_item-expire': (925, 119),
+        'main_page_event-ending-notice': (925, 119),
         'main_page_renewal-month-card': (927, 109),
         'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },

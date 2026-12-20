@@ -15,7 +15,11 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from core.exception import RuntimeInitializationError
-from core.utils import android_u2_serial, is_android_runtime
+from core.utils import is_android_runtime
+
+from .android.config import is_reserved_profile
+from .android.display import DisplayResizeGuard
+from .android.lifecycle import AndroidLifecycle
 
 from .conf import ConfigInitializer
 from .conf import resolve_config_dir
@@ -91,84 +95,6 @@ class _SignalHook:
         self._callback(payload)
 
 
-class _AndroidDisplayResizeGuard:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._active_count = 0
-        self._restore_command = "wm size reset"
-
-    @staticmethod
-    def _target_size() -> Optional[str]:
-        return os.getenv("BAAS_ANDROID_WM_SIZE", "").strip() or None
-
-    @staticmethod
-    def _serial() -> str:
-        return android_u2_serial()
-
-    @staticmethod
-    def _shell(command: str) -> Any:
-        import uiautomator2 as u2
-
-        serial = _AndroidDisplayResizeGuard._serial()
-        target = serial if serial.startswith(("http://", "https://")) else f"http://{serial}"
-        return u2.connect(target).shell(command)
-
-    def activate(self, logger=None) -> None:
-        if not is_android_runtime():
-            return
-        target_size = self._target_size()
-        if target_size is None:
-            return
-        with self._lock:
-            self._active_count += 1
-            if self._active_count != 1:
-                return
-        try:
-            current = self._shell("wm size")
-            if logger is not None:
-                logger.info(f"Android display size before BAAS run: {current}")
-                logger.info(f"Set Android display size to {target_size}.")
-            self._shell(f"wm size {target_size}")
-        except Exception as exc:
-            with self._lock:
-                self._active_count = max(0, self._active_count - 1)
-            if logger is not None:
-                logger.warning("Failed to set Android display size; continue without resizing.")
-                logger.warning(exc)
-
-    def release(self, logger=None) -> None:
-        if not is_android_runtime():
-            return
-        with self._lock:
-            if self._active_count <= 0:
-                return
-            self._active_count -= 1
-            if self._active_count != 0:
-                return
-        try:
-            if logger is not None:
-                logger.info("Reset Android display size after BAAS run.")
-            self._shell("wm size reset")
-        except Exception as exc:
-            if logger is not None:
-                logger.error("Failed to reset Android display size.")
-                logger.error(exc)
-
-    def force_restore(self, logger=None) -> None:
-        if not is_android_runtime():
-            return
-        with self._lock:
-            self._active_count = 0
-        try:
-            if logger is not None:
-                logger.info("Force reset Android display size after BAAS run.")
-            self._shell(self._restore_command)
-        except Exception as exc:
-            if logger is not None:
-                logger.error("Failed to force reset Android display size.")
-                logger.error(exc)
-
-
 def _default_status(config_id: str) -> Dict[str, Any]:
     return {
         "config_id"    : config_id,
@@ -211,9 +137,8 @@ class ServiceRuntime:
         self._main: Optional["Main"] = None
         self._main_lock = threading.Lock()
         self._event_map_inv: Dict[str, Dict[str, str]] = {}
-        self._android_active_config_id: Optional[str] = None
-        self._android_display_guard = _AndroidDisplayResizeGuard()
-        self._android_restart_scheduled = False
+        self._android = AndroidLifecycle()
+        self._android_display_guard = DisplayResizeGuard()
         self._initialization = {"status": "initializing", "stage": "runtime"}
         self._plugin_manager = None
 
@@ -449,6 +374,7 @@ class ServiceRuntime:
         Returns:
             Status payload consumed by `/ws/trigger`.
         """
+        await self._android.ensure_ocr_ready(self)
         async with self._async_lock():
             session = self._get_or_create_session(config_id)
             if set_log: set_log()
@@ -539,23 +465,10 @@ class ServiceRuntime:
         return {"status": "stopped", "config_id": config_id}
 
     def set_android_active_config(self, config_id: str) -> Dict[str, Any]:
-        self._android_active_config_id = config_id
-        return {"status": "ok", "config_id": config_id}
+        return self._android.set_active_config(config_id)
 
     async def toggle_android_active_config(self, set_log=None) -> Dict[str, Any]:
-        """Toggle the active Android config while preserving provider log wiring."""
-        config_id = self._android_active_config_id
-        if not config_id:
-            config_ids = self._list_config_ids_sync()
-            config_id = config_ids[0] if config_ids else None
-        if not config_id:
-            return {"status": "no-config"}
-        running = bool(self.current_status().get(config_id, {}).get("running"))
-        if running:
-            result = await self.stop_scheduler(config_id)
-            return {"status": "stopped", "config_id": config_id, "data": result}
-        result = await self.start_scheduler(config_id, set_log=set_log)
-        return {"status": "started", "config_id": config_id, "data": result}
+        return await self._android.toggle_active_config(self, set_log)
 
     async def stop_all_tasks(self) -> Dict[str, Any]:
         """Stop every running BAAS scheduler/solver session before installation work."""
@@ -579,6 +492,7 @@ class ServiceRuntime:
         Returns:
             Command result payload with normalized task name.
         """
+        await self._android.ensure_ocr_ready(self)
         _original_task_name = task_name
         if task_name in _TASK_ALIAS:
             task_name = _TASK_ALIAS[task_name]
@@ -926,6 +840,8 @@ class ServiceRuntime:
             return []
         ids: List[str] = []
         for child in config_root.iterdir():
+            if is_reserved_profile(child.name):
+                continue
             if child.is_dir() and (child / "config.json").exists() and (child / "event.json").exists():
                 ids.append(child.name)
         return sorted(ids)
@@ -1064,7 +980,7 @@ class ServiceRuntime:
         await self.stop_all_tasks()
         result = await run_blocking(update_to_latest, None)
         if isinstance(result, dict):
-            return self._with_android_backend_restart(result)
+            return self._android.with_restart(result)
         return {"status": "updated"}
 
     async def update_to_latest_stream(self):
@@ -1080,7 +996,7 @@ class ServiceRuntime:
                 result = update_to_latest_with_progress(None, progress=progress)
                 if not isinstance(result, dict):
                     result = {"status": "updated"}
-                result = self._with_android_backend_restart(result)
+                result = self._android.with_restart(result)
                 loop.call_soon_threadsafe(queue.put_nowait, {"type": "result", "result": result})
             except Exception as exc:  # noqa: BLE001 - surfaced through stream response
                 loop.call_soon_threadsafe(queue.put_nowait, {"type": "error", "error": str(exc)})
@@ -1097,48 +1013,8 @@ class ServiceRuntime:
         if payload:
             self._status_bus.publish_threadsafe({"version": payload})
 
-    def _with_android_backend_restart(self, result: Dict[str, Any]) -> Dict[str, Any]:
-        if not (is_android_runtime() and result.get("restart_required")):
-            return result
-        delay = max(0.5, float(os.getenv("BAAS_ANDROID_RESTART_DELAY_SECONDS", "2.0")))
-        scheduled = self._schedule_android_backend_restart(delay)
-        return {
-            **result,
-            "backend_restart_scheduled": scheduled,
-            "backend_restart_delay_seconds": delay,
-        }
-
-    def _schedule_android_backend_restart(self, delay: float) -> bool:
-        if self._android_restart_scheduled:
-            return False
-        self._android_restart_scheduled = True
-
-        def restart_process() -> None:
-            time.sleep(delay)
-            try:
-                from android_backend import bootstrap
-
-                bootstrap.restart()
-            except Exception:
-                self._android_restart_scheduled = False
-                raise
-
-        threading.Thread(
-            target=restart_process,
-            name="baas-android-backend-restart",
-            daemon=True,
-        ).start()
-        return True
-
     async def restart_backend(self) -> Dict[str, Any]:
-        return await run_blocking(self._restart_backend_sync)
-
-    def _restart_backend_sync(self) -> Dict[str, Any]:
-        if not is_android_runtime():
-            return {"status": "skipped", "reason": "restart_backend is only handled inside Android runtime"}
-        from android_backend import bootstrap
-
-        return {"status": "ok", "restarted": bool(bootstrap.restart())}
+        return await run_blocking(self._android.restart_backend)
 
     async def remove_config(self, _id):
         """Remove a config directory after resolving it inside project config root."""

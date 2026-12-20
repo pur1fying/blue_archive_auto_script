@@ -12,6 +12,13 @@ if TYPE_CHECKING:
     from core.Baas_thread import Baas_thread
 
 
+_NORMAL_TASK_INFO_CLOSE_BUTTON = {
+    'CN': (1128, 110),
+    'JP': (1128, 130),
+    'Global': (1128, 130),
+}
+
+
 # Functions related to navigation or obtaining map data
 def to_region(self, region: int, is_normal: bool) -> bool:
     ocr_area = [122, 178, 163, 208]
@@ -83,7 +90,7 @@ def to_hard_event(self, skip_first_screenshot=False):
         "normal_task_sweep-complete": (643, 585),
         "normal_task_start-sweep-notice": (887, 164),
         "normal_task_unlock-notice": (887, 164),
-        "normal_task_task-info": (1128, 130),
+        "normal_task_task-info": _NORMAL_TASK_INFO_CLOSE_BUTTON[self.server],
         'normal_task_skip-sweep-complete': (643, 506),
         "purchase_ap_notice": (919, 165),
         "purchase_ap_notice-localized": (919, 165),
@@ -111,7 +118,7 @@ def to_normal_event(self: Baas_thread, skip_first_screenshot=False):
         "normal_task_sweep-complete": (643, 585),
         "normal_task_start-sweep-notice": (887, 164),
         "normal_task_unlock-notice": (887, 164),
-        "normal_task_task-info": (1128, 130),
+        "normal_task_task-info": _NORMAL_TASK_INFO_CLOSE_BUTTON[self.server],
         'normal_task_skip-sweep-complete': (643, 506),
         "purchase_ap_notice-localized": (919, 165),
         "purchase_ap_notice": (919, 165),
