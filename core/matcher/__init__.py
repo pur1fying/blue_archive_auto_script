@@ -8,8 +8,9 @@ calls) and hosts:
   and discriminative focus (``engine``).
 - Active SchaleDB catalog, dual-form metadata, legacy crafting key mapping, and
   lazy matcher bank (``catalog``).
-- Task-level helpers for Lesson (``lesson_matcher``) and Crafting
-  (``crafting_matcher``).
+- Task-level helpers for Lesson (``lesson_matcher``), Crafting
+  (``crafting_matcher``), and Formation + Start Skills (``formation_matcher``,
+  ``formation_ops``, ``formation_planner``).
 """
 
 from __future__ import annotations
@@ -31,11 +32,16 @@ from core.matcher.engine import (
     TwoStageZnccMatcher,
     is_dimmed_duplicate_card,
 )
+from core.matcher.formation_ops import FormationError
+from core.matcher.formation_planner import FormationResult, FormationSpec, assemble_team
 
 __all__ = [
     "ASSETS_ROOT",
     "AmbiguousDualFormError",
     "DIMMED_DUPLICATE_P95_THRESH",
+    "FormationError",
+    "FormationResult",
+    "FormationSpec",
     "HsvRarityClassifier",
     "IconCatalog",
     "MatchResult",
@@ -43,6 +49,7 @@ __all__ = [
     "RARITY_TIERS",
     "TierPrediction",
     "TwoStageZnccMatcher",
+    "assemble_team",
     "get_catalog",
     "get_matcher_bank",
     "is_dimmed_duplicate_card",
