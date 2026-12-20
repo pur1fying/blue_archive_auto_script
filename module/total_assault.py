@@ -517,7 +517,6 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     img_reactions = {
         "main_page_bus": ui["ta_card"],
         "total_assault_inadequate-ticket": (886, 162),
-        "total_assault_strategy-info": (1068, 89),
         "total_assault_room-info": ui["room_close"],
         "total_assault_edit-force": (62, 38),
         "total_assault_total-assault-info": (1165, 107),
@@ -539,7 +538,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
 def to_room_info(self, enter_pos, skip_first_screenshot=False):
     picture.co_detect(
         self, None, None, "total_assault_room-info",
-        {"total_assault_menu": enter_pos, "total_assault_strategy-info": (1068, 89)},
+        {"total_assault_menu": enter_pos},
         skip_first_screenshot,
     )
 

@@ -4,7 +4,6 @@ x_y_range = {
     'menu': (106, 10, 220, 37),
     'edit-force': (106, 10, 273, 37),
     'room-info': (610, 122, 670, 154),
-    'strategy-info': (579, 76, 703, 109),
     'total-assault-info': (565, 91, 715, 123),
     'rank-info-chosen': (285, 159, 444, 185),
     'rank-info-not-chosen': (285, 159, 444, 185),
