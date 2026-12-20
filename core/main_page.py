@@ -83,6 +83,7 @@ SERVER_MAIN_PAGE_IMG_REACTIONS = {
     'CN': {
         'main_page_news': (1142, 104),
         'main_page_news2': (1142, 104),
+        'main_page_event-ending-notice': (925, 119),
         'main_page_net-work-unstable': (753, 500),
         'main_page_fail-to-load-game-resources': (740, 437),
     },
