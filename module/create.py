@@ -2,7 +2,7 @@ import re
 
 from core import color, image, picture
 from core.matcher import get_matcher_bank
-from core.matcher.crafting_matcher import match_crafting_slot_at_bar
+from core.matcher.crafting_matcher import match_crafting_slots_batch
 from core.matcher.mask_standards import ensure_720p
 from core.matcher.scroll_locator import estimate_x_shift
 from core.utils import build_possible_string_dict_and_length, most_similar_string
@@ -884,72 +884,79 @@ def item_recognize(self, check_state):
     known_materials = self.static_config.create_material_information
 
     temp = 0
-    log_name_list = []
-    log_quantity_list = []
-    quantity_updated = False
+    pending_slots: list[tuple[int, tuple[int, int], int]] = []
+    processed_row_ys: list[int] = []
     for i in range(0, len(item_lines_y)):
         if item_lines_y[i][0] - check_state.last_check_y <= 10:
             temp += item_lines_y[i][1]
             continue
         y = item_lines_y[i][0]
+        processed_row_ys.append(y)
         for j in range(0, item_lines_y[i][1]):
-            if not self.flag_run:
-                break
-            p = items[temp + j]["detected_position"]
-            item_image_region = get_item_image_region(p[0], y)
-            if item_image_region[1] <= 140:
+            idx = temp + j
+            p = items[idx]["detected_position"]
+            if get_item_image_region(p[0], y)[1] <= 140:
                 continue
-            item_holding_quantity_region = get_item_holding_quantity_region(p[0], y)
-            usability = items[temp + j]["usability"]
-
-            name, match_res = match_crafting_slot_at_bar(
-                frame_720,
-                p[0],
-                y,
-                is_multipage=is_multipage,
-                x_shift=x_shift,
-                bank=matcher_bank,
-            )
-            if name is None:
-                self.logger.warning(
-                    f"Couldn't detect item type at {p} "
-                    f"(top1={match_res.top1_uid}, s1={match_res.score1:.3f}, margin={match_res.margin:.3f})"
-                )
-                log_name_list.append("UNKNOWN")
-                log_quantity_list.append(0)
-                continue
-
-            if usability == 1:
-                holding_quantity = get_item_holding_quantity(self, item_holding_quantity_region, name)
-            elif usability == 2:
-                holding_quantity = 0
-                self.logger.info("Item : [ " + name + " ] is used up.Set holding quantity to 0.")
-            else:
-                holding_quantity = 0
-
-            items[temp + j]["holding_quantity"] = holding_quantity
-            log_name_list.append(name)
-            log_quantity_list.append(holding_quantity)
-
-            if name not in known_materials:
-                self.logger.info(f"Skipping material absent from create_material_information : [ {name} ]")
-                continue
-
-            self.config.create_item_holding_quantity[name] = holding_quantity
-            quantity_updated = True
-
-            if name in check_state.check_item_order:
-                check_state.last_checked_idx = check_state.check_item_order.index(name) + 1
-                item_invisible = check_state.pop_checked_item(items[temp + j])
-                if len(item_invisible) > 0:  # game hides items with zero stock
-                    self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
-                    self.logger.info("Set holding quantity to 0.")
-                    for invisible_item_name in item_invisible:
-                        self.config.create_item_holding_quantity[invisible_item_name] = 0
-            else:
-                check_state.now_exist_item_info[name] = items[temp + j].copy()
-        check_state.last_check_y = y
+            pending_slots.append((idx, p, y))
         temp += item_lines_y[i][1]
+
+    matched_batch = match_crafting_slots_batch(
+        frame_720,
+        [(p[0], y) for _, p, y in pending_slots],
+        is_multipage=is_multipage,
+        x_shift=x_shift,
+        bank=matcher_bank,
+    )
+
+    log_name_list = []
+    log_quantity_list = []
+    quantity_updated = False
+    for (idx, p, y), (name, match_res) in zip(pending_slots, matched_batch):
+        if not self.flag_run:
+            break
+        item_holding_quantity_region = get_item_holding_quantity_region(p[0], y)
+        usability = items[idx]["usability"]
+
+        if name is None:
+            self.logger.warning(
+                f"Couldn't detect item type at {p} "
+                f"(top1={match_res.top1_uid}, s1={match_res.score1:.3f}, margin={match_res.margin:.3f})"
+            )
+            log_name_list.append("UNKNOWN")
+            log_quantity_list.append(0)
+            continue
+
+        if usability == 1:
+            holding_quantity = get_item_holding_quantity(self, item_holding_quantity_region, name)
+        elif usability == 2:
+            holding_quantity = 0
+            self.logger.info("Item : [ " + name + " ] is used up.Set holding quantity to 0.")
+        else:
+            holding_quantity = 0
+
+        items[idx]["holding_quantity"] = holding_quantity
+        log_name_list.append(name)
+        log_quantity_list.append(holding_quantity)
+
+        if name not in known_materials:
+            self.logger.info(f"Skipping material absent from create_material_information : [ {name} ]")
+            continue
+
+        self.config.create_item_holding_quantity[name] = holding_quantity
+        quantity_updated = True
+
+        if name in check_state.check_item_order:
+            check_state.last_checked_idx = check_state.check_item_order.index(name) + 1
+            item_invisible = check_state.pop_checked_item(items[idx])
+            if len(item_invisible) > 0:  # game hides items with zero stock
+                self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
+                self.logger.info("Set holding quantity to 0.")
+                for invisible_item_name in item_invisible:
+                    self.config.create_item_holding_quantity[invisible_item_name] = 0
+        else:
+            check_state.now_exist_item_info[name] = items[idx].copy()
+    if processed_row_ys:
+        check_state.last_check_y = processed_row_ys[-1]
     if quantity_updated:
         self.config_set.set("create_item_holding_quantity", dict(self.config.create_item_holding_quantity))
     if len(log_name_list) > 0:

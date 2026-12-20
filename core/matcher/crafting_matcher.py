@@ -70,6 +70,38 @@ def match_crafting_slot_at_bar(
     return legacy_key, res
 
 
+def match_crafting_slots_batch(
+    frame: np.ndarray,
+    bar_positions: list[tuple[int, int]],
+    *,
+    is_multipage: bool = False,
+    x_shift: int | None = None,
+    bank: MatcherBank | None = None,
+) -> list[tuple[str | None, MatchResult]]:
+    """Batch-match crafting cards given ``module.create`` ``(bar_x, bar_y)`` pairs."""
+    if not bar_positions:
+        return []
+    frame_720 = ensure_720p(frame)
+    mb = bank or get_matcher_bank()
+    matcher = mb.get_crafting_matcher()
+    prof = matcher.profile
+
+    shift = estimate_x_shift(frame_720, prof, is_multipage=is_multipage) if x_shift is None else int(x_shift)
+    slot_w, slot_h = int(prof["slot_size"][0]), int(prof["slot_size"][1])
+    bboxes: list[tuple[int, int, int, int]] = []
+    for bar_x, bar_y in bar_positions:
+        c_idx = _bar_x_to_col_index(int(bar_x))
+        x1 = int(prof["col_x"][c_idx]) + shift
+        y1 = int(bar_y) + CREATE_BAR_TO_SLOT_DY
+        bboxes.append((x1, y1, x1 + slot_w, y1 + slot_h))
+
+    results = matcher.match_slots_batch(frame_720, bboxes)
+    return [
+        (mb.catalog.to_legacy_crafting_key(res.pred_uid) if res.pred_uid else None, res)
+        for res in results
+    ]
+
+
 def match_crafting_frame(
     frame: np.ndarray,
     *,
@@ -85,14 +117,22 @@ def match_crafting_frame(
     base_mask = mb.get_static_mask("crafting")
 
     located, _ = locate_scrollable_slots(frame_720, prof, is_multipage=is_multipage)
+    full_slots = [sl for sl in located if sl.status == "FULL"]
+    clipped_slots = [sl for sl in located if sl.status == "CLIPPED"] if include_clipped else []
+
+    res_by_id: dict[str, MatchResult] = {}
+    if full_slots:
+        for sl, res in zip(full_slots, matcher.match_slots_batch(frame_720, [sl.bbox for sl in full_slots])):
+            res_by_id[sl.slot_id] = res
+    for sl in clipped_slots:
+        eff_mask = make_effective_mask(base_mask, sl.local_clip)
+        res_by_id[sl.slot_id] = matcher.match_slot(frame_720, sl.bbox, effective_mask_u8=eff_mask)
+
     out: list[CraftingSlotMatch] = []
     for sl in located:
-        if sl.status == "SKIPPED_CLIPPED":
+        res = res_by_id.get(sl.slot_id)
+        if res is None:
             continue
-        if sl.status == "CLIPPED" and not include_clipped:
-            continue
-        eff_mask = None if sl.status == "FULL" else make_effective_mask(base_mask, sl.local_clip)
-        res = matcher.match_slot(frame_720, sl.bbox, effective_mask_u8=eff_mask)
         legacy_key = mb.catalog.to_legacy_crafting_key(res.pred_uid) if res.pred_uid else None
         out.append(
             CraftingSlotMatch(

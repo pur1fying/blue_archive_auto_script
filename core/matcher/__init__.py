@@ -23,22 +23,35 @@ from core.matcher.catalog import (
     get_catalog,
     get_matcher_bank,
 )
+from core.matcher.crafting_matcher import (
+    match_crafting_frame,
+    match_crafting_slot_at_bar,
+    match_crafting_slots_batch,
+)
 from core.matcher.engine import (
-    DIMMED_DUPLICATE_P95_THRESH,
+    DIMMED_MAX_BRIGHT_PIXELS,
+    DIMMED_PIXEL_THRESHOLD,
     RARITY_TIERS,
     HsvRarityClassifier,
     MatchResult,
     TierPrediction,
     TwoStageZnccMatcher,
-    is_dimmed_duplicate_card,
+    is_dimmed_student_card,
+)
+from core.matcher.formation_matcher import (
+    read_bottom_bar,
+    read_candidate_grid,
+    read_toolbar_state,
 )
 from core.matcher.formation_ops import FormationError
 from core.matcher.formation_planner import FormationResult, FormationSpec, assemble_team
+from core.matcher.lesson_matcher import scan_lesson_all_locations, scan_lesson_room
 
 __all__ = [
     "ASSETS_ROOT",
     "AmbiguousDualFormError",
-    "DIMMED_DUPLICATE_P95_THRESH",
+    "DIMMED_MAX_BRIGHT_PIXELS",
+    "DIMMED_PIXEL_THRESHOLD",
     "FormationError",
     "FormationResult",
     "FormationSpec",
@@ -52,5 +65,13 @@ __all__ = [
     "assemble_team",
     "get_catalog",
     "get_matcher_bank",
-    "is_dimmed_duplicate_card",
+    "is_dimmed_student_card",
+    "match_crafting_frame",
+    "match_crafting_slot_at_bar",
+    "match_crafting_slots_batch",
+    "read_bottom_bar",
+    "read_candidate_grid",
+    "read_toolbar_state",
+    "scan_lesson_all_locations",
+    "scan_lesson_room",
 ]

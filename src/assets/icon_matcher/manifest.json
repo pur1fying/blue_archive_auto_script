@@ -1,0 +1,41 @@
+{
+  "schema_version": "baas_icon_matcher_manifest_v1",
+  "schaledb_snapshot": "schaledb_2026-12",
+  "calibration_version": "zero_bias_v2",
+  "updated_utc": "2026-12-20T14:57:14.851555+00:00",
+  "counts": {
+    "active_students": 284,
+    "student_webp_files": 284,
+    "active_crafting_materials": 184,
+    "crafting_webp_files": 184,
+    "profiles": 14
+  },
+  "metadata_sha256": {
+    "metadata/active_aliases.json": "c6269c69a1d4bb592436e0417ce5f6d7a2f10465bec186de69fae9c7e15bbbc9",
+    "metadata/active_crafting_materials.json": "e46168f6224b786401ee0634ff98eef7fc40bf2026d1b7b0e5409de8f2549204",
+    "metadata/active_students.json": "5db73f770387812a11c6128fdb1f9d476c9766c282bbcd8c826b7ae97727b849"
+  },
+  "profiles_sha256": {
+    "profiles/crafting_CN/profile_crafting.json": "c0bd02c000cf1b3129f7ffc45a4eec6e9a39319a8a801b828c1bc71947f8c7d2",
+    "profiles/lesson_CN/profile_lesson_student.json": "0693d8165dd7437bc8003f083465d7b6dff307b5b3e2fe9db7e4ddb2e88dc57d",
+    "profiles/student_frr_CN/profile_frr_bottom.json": "a139b270e31cd18f3bba8dbe7cf60f855846d533d75d3db3f0dcbef85e21fd03",
+    "profiles/student_frr_CN/profile_frr_compact.json": "a34a0b33aa386d2c003921a85adde17dc3958ae43c564a08849ad2aac081fd16",
+    "profiles/student_frr_CN/profile_frr_default.json": "dba685ad5df9adf3d0bb0a95718c5a2db8cb3d184c9e2cfd318feb2c4afffbc3",
+    "profiles/student_frr_JP_Global/profile_frr_bottom.json": "029570d70c537254d452762557a6692928597c570fa0f599a13bcdeb6d139f6f",
+    "profiles/student_frr_JP_Global/profile_frr_compact.json": "f1b85971a77c252e3641b979769cbe3fad712b0134c9e49285cf7e21f340bf11",
+    "profiles/student_frr_JP_Global/profile_frr_default.json": "edbe21552575a302b9370d03c8c94085db58b292aa587b01e265878fa7f15f97",
+    "profiles/student_qf_CN/profile_qf_bottom.json": "d3a51f78e46697e520fdd971abc1412e3051b8afac138d7034b6ef39df63770b",
+    "profiles/student_qf_CN/profile_qf_compact.json": "e3a50baf4992ffebff0390847fa1525fa39ddf4cb9987286a7a031c30944b05b",
+    "profiles/student_qf_CN/profile_qf_default.json": "3d83d1b5cc0e4df92fda750c69d95c59efff1c361b713662ec49f6163675008f",
+    "profiles/student_qf_JP_Global/profile_qf_bottom.json": "b41a876e23043d614454271cc2143d21313b0cf469fc0dc477f8bd1ca52bb5cf",
+    "profiles/student_qf_JP_Global/profile_qf_compact.json": "d21f41c8d678d58b94913f11fbba46f1767bc44dbc46df657fa33ee0f0b3ec3b",
+    "profiles/student_qf_JP_Global/profile_qf_default.json": "3e4ab2044f252f54a6c1598f2e1997b32bb342c32ba2a58a560312f79c2de3a4"
+  },
+  "aux_assets_sha256": {
+    "profiles/crafting_CN/backdrop_2d_N.png": "104abe5b645f99397aad38d0668085cd952d2683aaff6e8bc2fc0eebfcd81b18",
+    "profiles/crafting_CN/backdrop_2d_R.png": "5c8b0f13bea57bb6ac021b9049f43699fdd39fa0138ab8e43e36229495d4c15f",
+    "profiles/crafting_CN/backdrop_2d_SR.png": "b77c517f2cb1b5d95aea8381913f6f0b80f083154b88c4613ab9eb9064a18343",
+    "profiles/crafting_CN/backdrop_2d_SSR.png": "64c3e706234ec9d2328cf319b661b08115606cff594544479f587d387e056f4e",
+    "profiles/crafting_CN/mask_crafting_hsv_belt.png": "379819351cbe68cb826bb8272c1223a3806b0c3f59dbb25c29616eafa9d92da1"
+  }
+}

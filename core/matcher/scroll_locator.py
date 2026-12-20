@@ -180,6 +180,7 @@ def locate_scrollable_slots(
     vx2, vy2 = min(w_img, int(vx2)), min(h_img, int(vy2))
     slot_w, slot_h = int(profile["slot_size"][0]), int(profile["slot_size"][1])
     row_pitch = int(profile["row_pitch"])
+    row_pitch_exact = float(profile.get("row_pitch_exact", row_pitch))
     x_shift = estimate_x_shift(frame, profile, is_multipage=is_multipage)
     col_x = [int(c) + x_shift for c in profile["col_x"]]
     vx2_eff = min(w_img, vx2 + x_shift)
@@ -204,7 +205,7 @@ def locate_scrollable_slots(
     slots: list[LocatedSlot] = []
     out_row = 0
     for r in range(first_r, last_r + 1):
-        ry = y_offset + r * row_pitch
+        ry = int(round(y_offset + r * row_pitch_exact))
         if (ry + slot_h) <= vy1 or ry >= vy2:
             continue
         row_has_any = False

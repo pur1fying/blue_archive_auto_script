@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
+import json
+
+import cv2
 import numpy as np
 import pytest
 
@@ -14,11 +18,12 @@ from core.matcher import (
     HsvRarityClassifier,
     IconCatalog,
     TwoStageZnccMatcher,
-    is_dimmed_duplicate_card,
+    is_dimmed_student_card,
+    read_candidate_grid,
 )
 from core.matcher.formation_planner import compute_squad_diff, resolve_formation_spec
 from core.matcher.mask_standards import build_static_masks, load_mask_png
-from core.matcher.scroll_locator import estimate_x_shift
+from core.matcher.scroll_locator import estimate_x_shift, locate_scrollable_slots
 
 
 def test_static_mask_dimensions_and_counts():
@@ -152,11 +157,16 @@ def test_synthetic_two_stage_zncc_and_alias_awareness():
     assert res.score1 > 0.99
     assert res.margin > 0.50
 
-    # Dimmed duplicate card detector around threshold 233.
+    # Dimmed card detector reusing Parallelogram + check_geometry_pixels (<= 140, < 50 bright px).
     bright_card = np.full((82, 96, 3), 250, dtype=np.uint8)
-    dim_card = np.full((82, 96, 3), 130, dtype=np.uint8)
-    assert is_dimmed_duplicate_card(bright_card)[0] is False
-    assert is_dimmed_duplicate_card(dim_card)[0] is True
+    dark_portrait_bright_card = np.full((82, 96, 3), 165, dtype=np.uint8)  # e.g. Karin
+    dim_card = np.full((82, 96, 3), 126, dtype=np.uint8)
+    clipped_dim_card = np.full((82, 96, 3), 126, dtype=np.uint8)
+    clipped_dim_card[56:, :] = 255  # bright viewport border below clip line
+    assert is_dimmed_student_card(bright_card) is False
+    assert is_dimmed_student_card(dark_portrait_bright_card) is False
+    assert is_dimmed_student_card(dim_card) is True
+    assert is_dimmed_student_card(clipped_dim_card, local_clip=(0, 0, 96, 64)) is True
 
 
 def test_hsv_rarity_classifier_and_multipage_x_shift_guard():
@@ -231,3 +241,128 @@ def test_formation_spec_validation_and_diff():
 
     d_spc_unord = compute_squad_diff([hibiki, ako], [ako, hibiki], cat, strict_order=False)
     assert d_spc_unord.needs_reorder is False
+
+
+def test_batch_matches_single_slot_and_wall_hit_expansion_to_6px():
+    rng = np.random.default_rng(42)
+    h, w = 48, 48
+    # Build spatially structured (portrait-like) synthetic icons so shifts within +-6px
+    # produce a monotonic autocorrelation slope toward the +-3px boundary wall.
+    assets = {}
+    for i in range(6):
+        base = rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8)
+        smooth = cv2.GaussianBlur(base, (11, 11), 2.8)
+        detail = rng.integers(0, 40, size=(h, w, 3), dtype=np.uint8)
+        assets[f"u{i}"] = np.clip(smooth.astype(np.int32) + detail - 20, 0, 255).astype(np.uint8)
+    profile = {
+        "slot_size": [w, h],
+        "asset_kind": "student_icon",
+        "bg_bgr": [240, 240, 240],
+        "affine_matrix": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    }
+    mask = np.full((h, w), 255, dtype=np.uint8)
+    gallery = [{"uid": k, "rarity": "ALL"} for k in assets]
+
+    for work_ds in (1.0, 0.5):
+        matcher = TwoStageZnccMatcher(
+            profile=profile,
+            mask_u8=mask,
+            gallery=gallery,
+            alias_map={},
+            work_downsample=work_ds,
+            pad=3,
+            expand_pad=6,
+            accept_s1_min=0.70,
+            accept_margin_min=0.08,
+            rgba_loader=lambda entry, _kind: assets[entry["uid"]],
+        )
+
+        # Build synthetic frame with 6 slots placed at known shifts including wall-hit +-6px and out-of-range +9px.
+        frame = np.full((240, 420, 3), 128, dtype=np.uint8)
+        placements = [
+            ("u0", (20, 20), (0, 0)),
+            ("u1", (140, 20), (2, -1)),
+            ("u2", (260, 20), (-3, 2)),
+            ("u3", (20, 130), (5, -4)),   # beyond pad=3, inside expand_pad=6
+            ("u4", (140, 130), (-6, 0)),  # exact expand_pad=6 wall
+            ("u5", (260, 130), (10, 0)),  # beyond expand_pad=6 -> must stay UNKNOWN
+        ]
+        bboxes = []
+        for uid, (bx, by), (dx, dy) in placements:
+            frame[by + dy : by + dy + h, bx + dx : bx + dx + w] = assets[uid]
+            bboxes.append((bx, by, bx + w, by + h))
+
+        single_res = [matcher.match_slot(frame, bb) for bb in bboxes]
+        batch_res = matcher.match_slots_batch(frame, bboxes, pool_key="all")
+        assert len(batch_res) == len(single_res)
+        for s_r, b_r in zip(single_res, batch_res):
+            assert b_r.status == s_r.status
+            assert b_r.pred_uid == s_r.pred_uid
+            assert (b_r.best_dx, b_r.best_dy) == (s_r.best_dx, s_r.best_dy)
+            assert b_r.expanded_window == s_r.expanded_window
+            assert abs(b_r.score1 - s_r.score1) < 1e-4
+
+        # First 3 slots match within base +-3 window without expansion.
+        for idx in range(3):
+            assert batch_res[idx].status == "MATCH"
+            assert batch_res[idx].pred_uid == placements[idx][0]
+            assert batch_res[idx].expanded_window is False
+
+        # Slots 3 & 4 trigger conditional +-6px expansion and recover cleanly.
+        for idx in (3, 4):
+            assert batch_res[idx].status == "MATCH"
+            assert batch_res[idx].pred_uid == placements[idx][0]
+            assert batch_res[idx].expanded_window is True
+
+        # Slot 5 (+8px) exceeds +-6px bound and must remain UNKNOWN (zero false acceptance).
+        assert batch_res[5].status == "UNKNOWN"
+
+
+def test_scroll_locator_row_pitch_exact():
+    frame = np.full((720, 1280, 3), 240, dtype=np.uint8)
+    prof_exact = {
+        "scrollable": True,
+        "is_multipage": True,
+        "viewport_rect": [680, 160, 1245, 700],
+        "col_x": [701, 837],
+        "row_y_ref": [174, 320, 466],
+        "slot_size": [124, 98],
+        "row_pitch": 146,
+        "row_pitch_exact": 146.4,
+        "row_anchor": [[0.0, 0.0, 0.0]] * 146,
+    }
+    slots_exact, _ = locate_scrollable_slots(frame, prof_exact, override_y_offset=174, is_multipage=True)
+    ys_exact = sorted({s.bbox[1] for s in slots_exact})
+    # r = 0, 1, 2, 3 -> round(174 + r * 146.4) = 174, 320, 467, 613
+    assert ys_exact == [174, 320, 467, 613]
+
+    # Fallback to integer row_pitch when row_pitch_exact is absent.
+    prof_int = dict(prof_exact)
+    prof_int.pop("row_pitch_exact")
+    slots_int, _ = locate_scrollable_slots(frame, prof_int, override_y_offset=174, is_multipage=True)
+    ys_int = sorted({s.bbox[1] for s in slots_int})
+    assert ys_int == [174, 320, 466, 612]
+
+
+def test_asset_manifest_and_profiles_integrity():
+    cat = IconCatalog()
+    manifest = cat.manifest
+    assert manifest.get("schema_version") == "baas_icon_matcher_manifest_v1"
+    counts = manifest.get("counts", {})
+    assert counts["active_students"] == 284
+    assert counts["student_webp_files"] == 284
+    assert counts["active_crafting_materials"] == 184
+    assert counts["crafting_webp_files"] == 184
+    assert counts["profiles"] == 14
+
+    profile_files = sorted((ASSETS_ROOT / "profiles").rglob("profile_*.json"))
+    assert len(profile_files) == 14
+    for pf in profile_files:
+        data = json.loads(pf.read_text(encoding="utf-8"))
+        assert "slot_size" in data and len(data["slot_size"]) == 2
+        assert "affine_matrix" in data and len(data["affine_matrix"]) == 2 and len(data["affine_matrix"][0]) == 3
+        assert data.get("asset_kind") in ("student_icon", "item_icon")
+
+    # Verify read_candidate_grid skips dimmed duplicate cards by default.
+    sig = inspect.signature(read_candidate_grid)
+    assert sig.parameters["skip_dimmed"].default is True

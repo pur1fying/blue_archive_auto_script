@@ -13,15 +13,22 @@ from core.matcher.engine import MatchResult
 from core.matcher.mask_standards import ensure_720p
 
 # Fixed 9-room x 3-slot (68x60) bboxes on the unswiped 1280x720 All Locations modal.
+# Uses empirically calibrated floating-point Unity layout pitches to avoid cumulative
+# integer step drift across rows (151.35 px) and columns/slots (344.20 / 72.16 px).
 LESSON_SLOT_W = 68
 LESSON_SLOT_H = 60
+_LESSON_X0 = 143.95
+_LESSON_ROOM_COL_PITCH = 344.20
+_LESSON_SLOT_PITCH = 72.20
+_LESSON_Y0 = 254.37
+_LESSON_ROOM_ROW_PITCH = 151.35
 LESSON_ROOM_SLOT_BBOXES: tuple[tuple[tuple[int, int, int, int], ...], ...] = tuple(
     tuple(
         (
-            144 + (room % 3) * 344 + slot * 72,
-            255 + (room // 3) * 152,
-            144 + (room % 3) * 344 + slot * 72 + LESSON_SLOT_W,
-            255 + (room // 3) * 152 + LESSON_SLOT_H,
+            int(round(_LESSON_X0 + (room % 3) * _LESSON_ROOM_COL_PITCH + slot * _LESSON_SLOT_PITCH)),
+            int(round(_LESSON_Y0 + (room // 3) * _LESSON_ROOM_ROW_PITCH)),
+            int(round(_LESSON_X0 + (room % 3) * _LESSON_ROOM_COL_PITCH + slot * _LESSON_SLOT_PITCH)) + LESSON_SLOT_W,
+            int(round(_LESSON_Y0 + (room // 3) * _LESSON_ROOM_ROW_PITCH)) + LESSON_SLOT_H,
         )
         for slot in range(3)
     )
@@ -106,17 +113,61 @@ def scan_lesson_all_locations(
     expected_counts: dict[int, int] | list[int] | None = None,
     bank: MatcherBank | None = None,
 ) -> dict[int, list[LessonSlotMatch]]:
-    """Scan all specified Lesson rooms on an All Locations screenshot."""
+    """Scan all specified Lesson rooms on an All Locations screenshot in one batched pass."""
     frame_720 = ensure_720p(frame)
     mb = bank or get_matcher_bank()
+    matcher = mb.get_student_matcher("lesson_student")
+    cat = mb.catalog
     rooms = list(range(9)) if available_rooms is None else list(available_rooms)
+
+    limits: dict[int, int] = {}
+    pending_meta: list[tuple[int, int, tuple[int, int, int, int]]] = []
     out: dict[int, list[LessonSlotMatch]] = {}
+
     for room_idx in rooms:
+        if not (0 <= room_idx < 9):
+            out[room_idx] = []
+            continue
         if isinstance(expected_counts, dict):
             cnt = int(expected_counts.get(room_idx, 3))
         elif isinstance(expected_counts, (list, tuple)) and 0 <= room_idx < len(expected_counts):
             cnt = int(expected_counts[room_idx])
         else:
             cnt = 3
-        out[room_idx] = scan_lesson_room(frame_720, room_idx, expected_count=cnt, bank=mb)
+        limit = min(3, max(0, cnt))
+        limits[room_idx] = limit
+        out[room_idx] = []
+        if limit <= 0:
+            continue
+        for slot_idx in range(3):
+            bbox = LESSON_ROOM_SLOT_BBOXES[room_idx][slot_idx]
+            if not _is_empty_lesson_slot(frame_720, bbox):
+                pending_meta.append((room_idx, slot_idx, bbox))
+
+    if not pending_meta:
+        return out
+
+    batch_res = matcher.match_slots_batch(frame_720, [m[2] for m in pending_meta])
+    seen_by_room: dict[int, set[str]] = {r: set() for r in limits}
+    for (room_idx, slot_idx, bbox), res in zip(pending_meta, batch_res):
+        seen_canons = seen_by_room[room_idx]
+        if len(seen_canons) >= limits[room_idx]:
+            continue
+        uid = res.pred_uid
+        canon = cat.canonical_student_uid(uid) if uid else None
+        if canon and canon in seen_canons:
+            continue
+        if canon:
+            seen_canons.add(canon)
+        out[room_idx].append(
+            LessonSlotMatch(
+                room_idx=room_idx,
+                slot_idx=slot_idx,
+                slot_id=f"Rm{room_idx}S{slot_idx}",
+                bbox=bbox,
+                uid=uid,
+                canonical_uid=canon,
+                result=res,
+            )
+        )
     return out

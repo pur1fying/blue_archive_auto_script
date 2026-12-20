@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from core.matcher.catalog import IconCatalog, MatcherBank, get_matcher_bank, server_bucket
-from core.matcher.engine import MatchResult, is_dimmed_duplicate_card
+from core.matcher.engine import MatchResult, is_dimmed_student_card
 from core.matcher.mask_standards import ensure_720p
 from core.matcher.scroll_locator import (
     LocatedSlot,
@@ -165,7 +165,6 @@ class FormationSlotState:
     has_other_squad_badge: bool = False
     is_clipped: bool = False
     brightness_ratio: float = 1.0
-    core_p95_luma: float = 255.0
     has_style_badge: bool = False
     level: int | None = None  # Populated only when caller opts into level OCR.
 
@@ -440,7 +439,6 @@ def _result_to_slot_state(
     *,
     is_selected: bool = False,
     is_dimmed: bool = False,
-    core_p95: float = 255.0,
     is_leader: bool = False,
     has_other_squad_badge: bool = False,
     is_clipped: bool = False,
@@ -467,7 +465,6 @@ def _result_to_slot_state(
         has_other_squad_badge=has_other_squad_badge,
         is_clipped=is_clipped,
         brightness_ratio=float(res.brightness_ratio),
-        core_p95_luma=round(float(core_p95), 2),
         has_style_badge=has_style_badge,
     )
 
@@ -479,77 +476,53 @@ def read_bottom_bar(
     *,
     bank: MatcherBank | None = None,
 ) -> BottomBarState:
-    """Read and recognize all bottom squad slots (4+2 for QF, 6+4 for FRR)."""
+    """Read and recognize all bottom squad slots (4+2 for QF, 6+4 for FRR) in batches."""
     f = ensure_720p(frame)
     mb = bank or get_matcher_bank()
     kind = "qf_bottom" if mode == "qf" else "frr_bottom"
     matcher = mb.get_student_matcher(kind, server)
     prof = matcher.profile
-    pool_main = mb.get_squad_pool(matcher, "Main")
-    pool_supp = mb.get_squad_pool(matcher, "Support")
 
-    strikers: list[FormationSlotState] = []
-    for entry in prof["striker_slots"]:
-        sid = str(entry["slot_id"])
-        bbox = tuple(int(v) for v in entry["bbox"])
-        if _is_empty_bottom_slot(f, bbox):
-            strikers.append(
-                FormationSlotState(
+    def _read_group(entries: list[dict[str, Any]], squad_type: Literal["Main", "Support"], check_leader: bool) -> list[FormationSlotState]:
+        pool = mb.get_squad_pool(matcher, squad_type)
+        slots_out: list[FormationSlotState | None] = [None] * len(entries)
+        pending: list[tuple[int, str, tuple[int, int, int, int]]] = []
+        for i, entry in enumerate(entries):
+            sid = str(entry["slot_id"])
+            bbox = tuple(int(v) for v in entry["bbox"])
+            if _is_empty_bottom_slot(f, bbox):
+                slots_out[i] = FormationSlotState(
                     slot_id=sid,
                     bbox=bbox,
                     center=_bbox_center(bbox),
-                    squad_type="Main",
+                    squad_type=squad_type,
                     student_uid=None,
                     canonical_uid=None,
                     status="EMPTY",
                 )
-            )
-            continue
-        res = matcher.match_slot(f, bbox, pool_indices=pool_main)
-        strikers.append(
-            _result_to_slot_state(
-                sid,
-                bbox,
-                "Main",
-                res,
-                mb.catalog,
-                is_selected=True,
-                is_leader=_has_leader_badge(f, bbox),
-                has_style_badge=_has_bottom_style_arrow(f, bbox),
-            )
-        )
+            else:
+                pending.append((i, sid, bbox))
 
-    specials: list[FormationSlotState] = []
-    for entry in prof["special_slots"]:
-        sid = str(entry["slot_id"])
-        bbox = tuple(int(v) for v in entry["bbox"])
-        if _is_empty_bottom_slot(f, bbox):
-            specials.append(
-                FormationSlotState(
-                    slot_id=sid,
-                    bbox=bbox,
-                    center=_bbox_center(bbox),
-                    squad_type="Support",
-                    student_uid=None,
-                    canonical_uid=None,
-                    status="EMPTY",
+        if pending:
+            batch_res = matcher.match_slots_batch(f, [p[2] for p in pending], pool_indices=pool, pool_key=squad_type)
+            for (i, sid, bbox), res in zip(pending, batch_res):
+                slots_out[i] = _result_to_slot_state(
+                    sid,
+                    bbox,
+                    squad_type,
+                    res,
+                    mb.catalog,
+                    is_selected=True,
+                    is_leader=_has_leader_badge(f, bbox) if check_leader else False,
+                    has_style_badge=_has_bottom_style_arrow(f, bbox),
                 )
-            )
-            continue
-        res = matcher.match_slot(f, bbox, pool_indices=pool_supp)
-        specials.append(
-            _result_to_slot_state(
-                sid,
-                bbox,
-                "Support",
-                res,
-                mb.catalog,
-                is_selected=True,
-                has_style_badge=_has_bottom_style_arrow(f, bbox),
-            )
-        )
+        return [s for s in slots_out if s is not None]
 
-    return BottomBarState(mode=mode, strikers=strikers, specials=specials)
+    return BottomBarState(
+        mode=mode,
+        strikers=_read_group(prof["striker_slots"], "Main", True),
+        specials=_read_group(prof["special_slots"], "Support", False),
+    )
 
 
 def read_candidate_grid(
@@ -561,9 +534,10 @@ def read_candidate_grid(
     squad_type: Literal["Main", "Support"] | None = None,
     include_clipped: bool = False,
     is_multipage: bool = False,
+    skip_dimmed: bool = True,
     bank: MatcherBank | None = None,
 ) -> tuple[list[FormationSlotState], dict[str, Any]]:
-    """Locate and recognize all visible candidate student cards in one frame."""
+    """Locate and batch-recognize all visible candidate student cards in one frame."""
     f = ensure_720p(frame)
     mb = bank or get_matcher_bank()
     prof_name = f"{mode}_{'compact' if is_compact else 'default'}"
@@ -575,7 +549,9 @@ def read_candidate_grid(
     located: list[LocatedSlot]
     located, loc_info = locate_scrollable_slots(f, loc_prof, is_multipage=is_multipage)
 
-    out: list[FormationSlotState] = []
+    # First pass: filter empty / dimmed cards and collect FULL slots for one batched GEMM.
+    meta_entries: list[tuple[LocatedSlot, bool, bool, bool]] = []
+    full_indices: list[int] = []
     for sl in located:
         if sl.status == "SKIPPED_CLIPPED":
             continue
@@ -586,9 +562,49 @@ def read_candidate_grid(
         is_sel, has_other = _read_candidate_badges(f, sl.bbox)
         x1, y1, x2, y2 = sl.bbox
         crop = f[max(0, y1):min(720, y2), max(0, x1):min(1280, x2)]
-        dimmed, p95 = is_dimmed_duplicate_card(crop)
-        eff_mask = None if sl.status == "FULL" else make_effective_mask(base_mask, sl.local_clip)
-        res = matcher.match_slot(f, sl.bbox, effective_mask_u8=eff_mask, pool_indices=pool)
+        dimmed = is_dimmed_student_card(
+            crop,
+            local_clip=sl.local_clip if sl.status == "CLIPPED" else None,
+        )
+        idx = len(meta_entries)
+        meta_entries.append((sl, is_sel, has_other, dimmed))
+        if sl.status == "FULL" and not (skip_dimmed and dimmed):
+            full_indices.append(idx)
+
+    batch_map: dict[int, MatchResult] = {}
+    if full_indices:
+        full_res = matcher.match_slots_batch(
+            f,
+            [meta_entries[i][0].bbox for i in full_indices],
+            pool_indices=pool,
+            pool_key=squad_type,
+        )
+        for i, res in zip(full_indices, full_res):
+            batch_map[i] = res
+
+    out: list[FormationSlotState] = []
+    for i, (sl, is_sel, has_other, dimmed) in enumerate(meta_entries):
+        if skip_dimmed and dimmed:
+            out.append(
+                FormationSlotState(
+                    slot_id=sl.slot_id,
+                    bbox=sl.bbox,
+                    center=_bbox_center(sl.bbox),
+                    squad_type=squad_type,
+                    student_uid=None,
+                    canonical_uid=None,
+                    status="DIMMED",
+                    is_selected=is_sel,
+                    is_dimmed=True,
+                    has_other_squad_badge=has_other,
+                    is_clipped=(sl.status == "CLIPPED"),
+                )
+            )
+            continue
+        res = batch_map.get(i)
+        if res is None:
+            eff_mask = make_effective_mask(base_mask, sl.local_clip)
+            res = matcher.match_slot(f, sl.bbox, effective_mask_u8=eff_mask, pool_indices=pool, pool_key=squad_type)
         state = _result_to_slot_state(
             sl.slot_id,
             sl.bbox,
@@ -597,7 +613,6 @@ def read_candidate_grid(
             mb.catalog,
             is_selected=is_sel,
             is_dimmed=dimmed,
-            core_p95=p95,
             has_other_squad_badge=has_other,
             is_clipped=(sl.status == "CLIPPED"),
         )
