@@ -176,7 +176,7 @@
     {
       "id": "node-py-total-assault-cpp-runner",
       "type": "text",
-      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep` 已重写三模式 (`448709955`)；Global 逻辑修复与 EN 零消耗实机冒烟 7/7 通过（未暂存）\n- 待提交并变基 `master`（2 冲突），补 `cpp_workflow` 配置与 `BAAS_APP` Runner",
+      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep` 已提交 Global 逻辑/54 张模板 (`25b596a09`) 与 1 票实机验证/5 张模板 (`3541dff3c`，共 67 张)\n- 待变基 `master`（2 冲突），补 `cpp_workflow` 配置与 `BAAS_APP` Runner",
       "x": 556,
       "y": 1752,
       "width": 360,
@@ -392,7 +392,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/6)\n\n- 已修 CN 演习/行动点坐标与 5 服活动回顾；Global 三语总力战 54 张零消耗模板已在特性分支未暂存补齐\n- 待补 Global 实票/0 票/休赛期及 JP 缺口、制约/弹窗与尺寸偏差",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (3/7)\n\n- 已修 CN 演习/行动点与 5 服活动回顾；Global 总力战已提交 `25b596a09` + `3541dff3c`（54+5 模板，共 67 张 PNG）\n- 待补 TW/KO 剩余结算/0 票/休赛期及 JP 缺口、制约/弹窗与尺寸偏差\n- `feat/auto-formation`（`18af7aacc..b2601f933`）已落地 `core/matcher/` + 自动编队 L1/L2/L3 并清理 783 张旧 `create/` PNG（7,428 槽 0 FAR）",
       "x": 556,
       "y": 5040,
       "width": 360,
