@@ -18,16 +18,18 @@ def extract_args(emulator_path: str) -> tuple[str, list[str]]:
     # Resolve the emulator's actual executable path from a shortcut if provided
     if emulator_path.endswith('.lnk'):
         try:
+            import pythoncom
             import win32com.client
-            shell = win32com.client.Dispatch("WScript.Shell")
         except ImportError:
             return emulator_path, [""]
-        shortcut = shell.CreateShortCut(emulator_path)
-        emulator_path = os.path.abspath(shortcut.Targetpath)
-
-        # Extract command line arguments from the shortcut
-        arguments = shortcut.Arguments
-        arguments = arguments.split(" ")
+        pythoncom.CoInitialize()
+        try:
+            shell = win32com.client.Dispatch("WScript.Shell")
+            shortcut = shell.CreateShortCut(emulator_path)
+            emulator_path = os.path.abspath(shortcut.Targetpath)
+            arguments = shortcut.Arguments.split(" ")
+        finally:
+            pythoncom.CoUninitialize()
     else:
         # No .lnk file, so there are no additional arguments
         arguments = [""]
