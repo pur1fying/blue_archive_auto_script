@@ -32,7 +32,7 @@ def find_display_name(multi_instance, path):
                                      line)
                     if match:
                         return match.group(1)
-        raise "NOT_INSTALLED"
+        raise FileNotFoundError("NOT_INSTALLED")
     except Exception as e:
         print(f"Caught an exception: {e}")
         return None

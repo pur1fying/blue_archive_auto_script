@@ -43,13 +43,6 @@ def start(emulator_path: str):
 
 
 def is_running(emulator_path) -> Union[psutil.Process, None]:
-    # Initialize the COM library
-    try:
-        import pythoncom
-        pythoncom.CoInitialize()
-    except ImportError:
-        return None
-
     emulator_path, target_args = extract_args(emulator_path)
 
     # Iterate over all running processes
@@ -65,8 +58,8 @@ def is_running(emulator_path) -> Union[psutil.Process, None]:
                     if target_args is None or (process_cmdline and match_lists(target_args, process_cmdline)):
                         p = psutil.Process(process_info['pid'])
                         return p  # Emulator process is running
-        except Exception as e:
-            print(e)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
     return None
 
 
@@ -76,7 +69,7 @@ def terminate(emulator_path: str) -> bool:
         if p is not None:
             p.terminate()
             return True  # Emulator process terminated successfully
-    except Exception as e:
-        print(e)
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+        return False
 
     return False  # Emulator process not found or termination failed
