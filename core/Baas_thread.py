@@ -134,8 +134,12 @@ class Baas_thread:
         ):
             self.ocr_img_pass_method = 1
         else:
+            from core.ocr.baas_ocr_client.Client import normalize_shared_memory_name
+
             self.ocr_img_pass_method = 0
-            self.shared_memory_name = os.path.basename(self.config_set.config_dir)
+            raw_dir = self.config_set.config_dir.rstrip("/\\") if self.config_set.config_dir else ""
+            raw_name = os.path.basename(raw_dir)
+            self.shared_memory_name = normalize_shared_memory_name(raw_name)
 
     def get_logger(self):
         return self.logger
