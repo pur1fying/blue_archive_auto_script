@@ -3599,7 +3599,7 @@ STATIC_DEFAULT_CONFIG = '''
     },
     "current_game_activity": {
         "CN": "JP_2025_10_22",
-        "Global": "DiveIntoOcean",
+        "Global": "ThePromiseOfTheSummerSky",
         "JP": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics"
     },
     "dailyGameActivity": {
