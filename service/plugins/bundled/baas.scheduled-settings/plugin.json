@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "api_version": 1,
+  "id": "baas.scheduled-settings",
+  "version": "0.4.0",
+  "name": {
+    "zh": "定时改设置",
+    "en": "Scheduled settings"
+  },
+  "description": {
+    "zh": "「定时改设置」：月卡到期日自动切换悬赏/交流会设置（到期日次日 04:00），并可排定/管理/套用配置管理器的体力方案；由 Windows 计划任务每 5 分钟检查一次（错过补跑）。",
+    "en": "Scheduled settings: monthly-card switch at 04:00 after expiry, power-plan schedule queue and management; a Windows scheduled task checks every 5 minutes."
+  },
+  "author": "BAAS contributors",
+  "permissions": [
+    "compute"
+  ],
+  "settings_schema": {
+    "type": "object",
+    "properties": {
+      "month_card_expiry": {
+        "type": "string",
+        "title": {
+          "zh": "月卡到期日（YYYY-MM-DD）",
+          "en": "Monthly card expiry (YYYY-MM-DD)"
+        },
+        "description": {
+          "zh": "到期日次日 04:00（北京）起切到无月卡设置；留空则不自动切。下方的月卡时间段会显示状态和下次切换时间。",
+          "en": "Switches to no-card at 04:00 the day after expiry; empty disables."
+        },
+        "maxLength": 32,
+        "default": ""
+      },
+      "enable_monthly_switch": {
+        "type": "boolean",
+        "title": {
+          "zh": "自动切换月卡设置",
+          "en": "Enable monthly card switch"
+        },
+        "description": {
+          "zh": "有月卡：悬赏/交流会 5,5,5 且都启用；无月卡：悬赏 2,2,2 启用、交流会 2,2,2 关闭。也可以在下方的月卡时间段里手动立刻改。",
+          "en": "on: 5,5,5 both enabled; off: 2,2,2 reward enabled, scrimmage disabled."
+        },
+        "default": true
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "actions": [
+    {
+      "id": "install_task",
+      "name": {
+        "zh": "写入/更新计划任务",
+        "en": "Install scheduled task"
+      },
+      "description": {
+        "zh": "写入 Windows 计划任务（每 5 分钟检查一次，错过后尽快补跑）",
+        "en": "Create/update the Windows scheduled task (every 5 minutes, start when available)"
+      },
+      "execution": "compute",
+      "entrypoint": "main:install_task",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "check_due",
+      "name": {
+        "zh": "现在检查一次到期",
+        "en": "Check due now"
+      },
+      "description": {
+        "zh": "立刻执行一次和计划任务相同的到期检查（月卡切换 + 到点的排定方案）",
+        "en": "Run the scheduled due check now"
+      },
+      "execution": "compute",
+      "entrypoint": "main:check_due",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    }
+  ]
+}

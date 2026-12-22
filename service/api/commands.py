@@ -1,11 +1,40 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict
 
 from service.types import CommandMessage
 from service.plugins import PluginError
 
 from .state import context
+
+
+def _pp_state(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    from . import power_plans
+
+    return power_plans.state(config_id)
+
+
+def _pp_payload(command: str, with_config: bool = False):
+    def call(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        from . import power_plans
+
+        fn = getattr(power_plans, command)
+        return fn(config_id, payload) if with_config else fn(payload)
+
+    return call
+
+
+_PLUGIN_POWER_PLAN_COMMANDS = {
+    "power_plans_state": _pp_state,
+    "power_plan_save": _pp_payload("save"),
+    "power_plan_delete": _pp_payload("delete"),
+    "power_plan_apply": _pp_payload("apply", with_config=True),
+    "monthly_apply": _pp_payload("monthly_apply", with_config=True),
+    "power_plan_schedule": _pp_payload("schedule_add", with_config=True),
+    "power_plan_schedule_cancel": _pp_payload("schedule_cancel", with_config=True),
+    "power_plan_schedule_run": _pp_payload("schedule_run", with_config=True),
+}
 
 
 def _require_config_id(cmd: CommandMessage) -> str:
@@ -176,6 +205,14 @@ async def execute_command(cmd: CommandMessage, binary_payload: bytes | None = No
         if not operation:
             raise ValueError(f"operation is required for command '{cmd.command}'")
         result = await context.runtime.control_device_(config_id, operation)
+        return {"status": "ok", "data": result}
+
+    if cmd.command in _PLUGIN_POWER_PLAN_COMMANDS:
+        config_id = _require_config_id(cmd)
+        from . import power_plans
+
+        handler = _PLUGIN_POWER_PLAN_COMMANDS[cmd.command]
+        result = await asyncio.to_thread(handler, config_id, cmd.payload)
         return {"status": "ok", "data": result}
 
     if cmd.command == "status":
