@@ -15,7 +15,7 @@ def implement(self):
 def to_group(self):
     group_x = {
         'CN': 578,
-        'Global': 578,
+        'Global': 565,
         'JP': 565,
     }
     rgb_possible = {'main_page': (group_x[self.server], 648)}

@@ -61,30 +61,32 @@ class CaptureDiagnosticsTests(unittest.TestCase):
         self.assertEqual(snapshot["ipc_errors"], {})
         self.assertEqual(snapshot["native_latency"]["nemu_capture_display:resolution"]["count"], 1)
 
-    def test_live_trace_preserves_retries_none_and_timeout_arguments(self):
+    def test_live_trace_preserves_retry_timeouts_and_capture_errors(self):
         import numpy as np
+        from core.device.nemu_client import NemuClient, NemuIpcError
         from core.device.screenshot.nemu import NemuScreenshot
-        attempts, timeouts, records = [], [], []
-        failure = [True]
+        calls = []
+        fail_capture = True
 
-        def nemu_capture_display(*args):
-            attempts.append(1)
-            if failure[0]:
+        def nemu_capture_display(_connection, _display, length, width, height, pixels):
+            if length == 0:
+                width.contents.value = height.contents.value = 8
+            elif fail_capture:
                 raise asyncio.TimeoutError()
+            else:
+                pixels.contents[:] = bytes([127]) * length
             return 0
 
-        def original_ipc(func, *args, **kwargs):
-            timeouts.append(kwargs.copy())
+        def original_ipc(func, *args, timeout):
+            calls.append(("resolution" if args[2] == 0 else "pixels", timeout))
             return func(*args)
 
-        client = SimpleNamespace(ev_run_sync=original_ipc)
-        frame = np.full((8, 8, 3), 127, dtype=np.uint8)
-
-        def native_screenshot():
-            client.ev_run_sync(nemu_capture_display, 1, 0, 256, timeout=.27)
-            return frame
-
-        client.screenshot = native_screenshot
+        client = NemuClient.__new__(NemuClient)
+        client.connect_id = 1
+        client.display_id = 0
+        client.lib = SimpleNamespace(nemu_capture_display=nemu_capture_display)
+        client.ev_run_sync = original_ipc
+        client.reconnect = lambda: calls.append(("reconnect", None))
         provider = NemuScreenshot.__new__(NemuScreenshot)
         provider.nemu_client = client
         provider.logger = SimpleNamespace(warning=lambda message: None)
@@ -94,17 +96,29 @@ class CaptureDiagnosticsTests(unittest.TestCase):
         case = {"case_id": "test-case", "task_id": "group"}
         with tempfile.TemporaryDirectory() as directory:
             recorder = SimpleNamespace(directory=Path(directory), lock=threading.RLock(),
-                                       capture=lambda *args, **kwargs: records.append(args))
+                                       capture=lambda *args, **kwargs: None)
             trace = LiveNemuTrace(baas, recorder, case).install()
             try:
-                self.assertIsNone(provider.screenshot())
-                self.assertEqual(len(attempts), 3)
-                failure[0] = False
-                self.assertIs(provider.screenshot(), frame)
+                with self.assertRaises(NemuIpcError):
+                    provider.screenshot()
+
+                fail_capture = False
+                frame = provider.screenshot()
+                np.testing.assert_array_equal(frame, np.full((8, 8, 3), 127, dtype=np.uint8))
+                self.assertIs(frame, trace.last_good)
                 self.assertTrue(trace.shared_control_client)
-                self.assertEqual(trace.metrics.empty, 1)
-                self.assertEqual(trace.metrics.frames, 2)
-                self.assertEqual(timeouts, [{"timeout": .27}] * 4)
+                self.assertEqual(trace.metrics.empty, 0)
+                self.assertEqual(trace.metrics.frames, 1)
+                self.assertEqual(
+                    [error["stage"] for error in trace.metrics.error_examples],
+                    ["nemu_capture_display:pixels"] * 3,
+                )
+                self.assertEqual(calls, [
+                    ("resolution", 0.5), ("pixels", 0.5), ("reconnect", None),
+                    ("resolution", 1.0), ("pixels", 1.0), ("reconnect", None),
+                    ("resolution", 2.0), ("pixels", 2.0),
+                    ("resolution", 0.5), ("pixels", 0.5),
+                ])
             finally:
                 trace.close()
             self.assertEqual(provider.screenshot, original_capture)

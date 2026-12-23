@@ -1,7 +1,7 @@
 import re
 import json
 
-SENSITIVE = re.compile(r"token|secret|password|credential|cookie|authorization|cdk|chat_id|private|webhook|proxy|push_json|push_serverchan|push_feishu|push_wecom|push_telegram_api|(?:^|_)key(?:$|_)", re.I)
+SENSITIVE = re.compile(r"token|secret|password|credential|cookie|authorization|cdk|chat_id|private|webhook|proxy|push_json|push_serverchan|push_feishu|push_wecom|push_gotify_url|x-gotify-key|push_telegram_api|(?:^|_)key(?:$|_)", re.I)
 
 
 def _strings(value):
@@ -41,5 +41,5 @@ def redact(value, secrets=()):
         for secret in sorted(set(secrets), key=len, reverse=True):
             value = value.replace(secret, "[REDACTED]")
         value = re.sub(r"(?i)(bot)[0-9]+:[A-Za-z0-9_-]+", r"\1[REDACTED]", value)
-        return re.sub(r"(?i)((?:token|password|secret|authorization|cdk)[\"']?\s*[:=]\s*[\"']?)[^\s\"'&,}]+", r"\1[REDACTED]", value)
+        return re.sub(r"(?i)((?:token|password|secret|authorization|cdk|x-gotify-key)[\"']?\s*[:=]\s*[\"']?)[^\s\"'&,}]+", r"\1[REDACTED]", value)
     return value

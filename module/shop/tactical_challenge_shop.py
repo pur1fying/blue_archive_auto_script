@@ -1,14 +1,16 @@
 import time
-import numpy as np
 
 from core import picture
-from module.shop.shop_utils import get_purchase_state, to_common_shop, goto_shop_by_name, buy
+from core.config.shop import refresh_shop_settings
+from module.shop.shop_utils import buy, can_buy, get_purchase_state, goto_shop_by_name, refresh_count, to_common_shop
 
 
-def implement(self):
-    buy_list = np.array(self.config.TacticalChallengeShopList)
-    if not buy_list.any():
-        self.logger.info("Nothing to buy in tactical challenge shop.")
+def implement(self) -> bool:
+    if not refresh_shop_settings(self):
+        return True
+    buy_list = self.config.TacticalChallengeShopList
+    price = self.static_config.tactical_challenge_shop_price_list.get(self.server)
+    if not can_buy(self, "tactical challenge shop", buy_list, self.config.TacticalChallengeShopCatalog, price):
         return True
     self.to_main_page()
     to_common_shop(self, True)
@@ -19,20 +21,16 @@ def implement(self):
     }
     goto_shop_by_name(self, shop_name_idx[self.server])
     tactical_challenge_assets = get_tactical_challenge_assets(self)
-    price = self.static_config.tactical_challenge_shop_price_list[self.server]
-    temp = []
-    for i in range(0, len(price)):
-        temp.append(price[i][1])
-    temp = np.array(temp)
-    asset_required = (buy_list * temp).sum()
-    refresh_time = min(self.config.TacticalChallengeShopRefreshTime, 3)
+    asset_required = sum(row[1] for selected, row in zip(buy_list, price) if selected)
+    refresh_time = refresh_count(self.config.TacticalChallengeShopRefreshTime)
     refresh_price = [10, 10, 10]
     for i in range(0, refresh_time + 1):
         self.logger.info("Assets Required : " + str(asset_required))
         if asset_required > tactical_challenge_assets:
             self.logger.info("Inadequate Assets For Buying.")
             return True
-        buy(self, buy_list, shop_type="tactical_challenge_shop")
+        if not buy(self, buy_list, shop_type="tactical_challenge_shop"):
+            return True
 
         state = get_purchase_state(self)
         if state == "shop_purchase-available":

@@ -168,7 +168,6 @@ def enter_battle(self):
 def auto_fight(self, need_change_acc=True):
     ret = enter_battle(self)
     if need_change_acc and ret == "fighting_feature":
-        self.update_screenshot_array()
         set_acc_and_auto(self)
 
 
@@ -350,7 +349,7 @@ def push_episode(self, num):
 
 def to_main_story(self, skip_first_screenshot=False, _from="main"):
     rgb_possibles = {
-        'main_page': (1188, 575)
+        'main_page': picture.MAIN_PAGE_BUS_BUTTON[self.server]
     }
     final_num = self.static_config.main_story_final_episode_num
     img_possibles = {
@@ -358,6 +357,7 @@ def to_main_story(self, skip_first_screenshot=False, _from="main"):
         "main_story_enter-main-story": (327, 510),
         "main_story_episode" + str(final_num): (149, 109),
         "main_story_select-episode": (327, 510) if _from == "main" else (60, 36),
+        "main_story_get-new-search-data": (514, 510),
     }
     img_ends = "main_story_menu"
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])

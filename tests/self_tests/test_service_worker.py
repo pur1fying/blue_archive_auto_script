@@ -1,10 +1,12 @@
 """Exercise production service thread ownership without game input."""
 import asyncio
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from service.runtime import ConfigSession, ServiceRuntime, _default_status
 
@@ -144,6 +146,62 @@ class ServiceWorkerTests(unittest.IsolatedAsyncioTestCase):
         await self.join_worker()
         self.assertEqual(result, {'verified': True})
         self.assertIs(seen[0], self.workers[0])
+
+    async def test_auto_push_uses_run_stages_without_changing_saved_defaults(self):
+        from service.plugins.errors import PluginError
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            profile = root / 'config' / 'test'
+            profile.mkdir(parents=True)
+            (profile / 'config.json').write_text('{}', encoding='utf-8')
+            runtime = ServiceRuntime(root, asyncio.get_running_loop())
+            plugins = runtime.plugins
+            plugin_id = 'baas.auto-push'
+            await plugins.set_enabled('test', {'plugin_id': plugin_id, 'enabled': True})
+            settings = await plugins.update_settings('test', {
+                'plugin_id': plugin_id, 'revision': 0,
+                'values': {'normal_stages': '12-3', 'hard_stages': '10-5'},
+            })
+            config = SimpleNamespace()
+            baas = SimpleNamespace(config=config, config_set=SimpleNamespace(config=config))
+            stages = []
+            baas.solve = lambda task: stages.append((
+                task, baas.config.explore_normal_task_list, baas.config.explore_hard_task_list,
+            ))
+
+            async def run_handler(_config_id, _task, *, set_log, handler):
+                return handler(baas)
+
+            async def run(action, inputs):
+                job = await plugins.run('test', {
+                    'plugin_id': plugin_id, 'action_id': action, 'input': inputs,
+                    'request_id': str(uuid4()),
+                })
+                await plugins._tasks[job['id']]
+                return await plugins.get_job('test', job['id'])
+
+            with patch.object(runtime, '_run_plugin_owned_task', side_effect=run_handler):
+                for action, inputs in (
+                    ('normal', {'normal_stages': '13-1,13-2'}),
+                    ('hard', {'hard_stages': '11-3'}),
+                    ('normal', {}),
+                ):
+                    self.assertEqual((await run(action, inputs))['state'], 'succeeded')
+                with self.assertRaises(PluginError):
+                    await run('normal', {'hard_stages': '11-3'})
+                invalid = await run('hard', {'hard_stages': '11-5'})
+                self.assertEqual(invalid['error']['code'], 'INVALID_MISSIONS')
+                invalid_default = await run('hard', {})
+                self.assertEqual(invalid_default['error']['code'], 'INVALID_MISSIONS')
+
+            self.assertEqual(stages, [
+                ('explore_normal_task', '13-1,13-2', '10-5'),
+                ('explore_hard_task', '12-3', '11-3'),
+                ('explore_normal_task', '12-3', '10-5'),
+            ])
+            self.assertEqual(await plugins.settings('test', plugin_id), settings)
+            self.assertIs(baas.config, config)
 
     async def test_plugin_cancellation_during_initialization_does_not_execute(self):
         gate = threading.Event()

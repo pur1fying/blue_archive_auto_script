@@ -111,7 +111,17 @@
       "execution": "host_automation",
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "normal_stages": {
+            "type": "string",
+            "title": {
+              "en": "Normal missions (comma separated)",
+              "zh": "普通关卡（逗号分隔）"
+            },
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
         "additionalProperties": false
       },
       "timeout_seconds": 3600
@@ -125,7 +135,17 @@
       "execution": "host_automation",
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "hard_stages": {
+            "type": "string",
+            "title": {
+              "en": "Hard missions (comma separated)",
+              "zh": "困难关卡（逗号分隔）"
+            },
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
         "additionalProperties": false
       },
       "timeout_seconds": 3600

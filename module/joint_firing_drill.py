@@ -21,10 +21,10 @@ def to_joint_firing_menu(self):
     drill_position = {
         "CN": (1002, 439),
         "Global": (1002, 439),
-        "JP": (901, 577)
+        "JP": (1002, 439)
     }
     rgb_possibles = {
-        "main_page": (1195, 570),
+        "main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server],
         "reward_acquired": (640, 100)
     }
     img_ends = [("drill_select-drill-menu", 0.95)]
@@ -105,7 +105,7 @@ def get_drill_fighting_state(self):
 def to_drill(self, drill_name):
     position = {
         "CN": {
-            "Assault": (182, 363),
+            "Assault": (166, 440),
             "Defense": (716, 396),
             "Shooting": (1113, 343),
         },

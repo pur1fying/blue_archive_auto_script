@@ -76,7 +76,7 @@ def init_image_data(self):
                 if os.path.exists(img_path):
                     img = cv2.imread(img_path)
                     image_dic[identifier]['dailyGameActivity_' + key] = img
-        self.logger.info(f"Image {identifier} count : {len(image_dic[identifier])}")
+        self.logger.kv("Image Templates", f"{identifier} ({len(image_dic[identifier])})")
         return True
     except Exception as e:
         self.logger.error(e.__str__())

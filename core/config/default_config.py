@@ -409,6 +409,8 @@ DEFAULT_CONFIG = """
     "push_serverchan":"",
     "push_feishu": "",
     "push_wecom": "",
+    "push_gotify_url": "",
+    "push_gotify_token": "",
     "push_telegram_bot_token": "",
     "push_telegram_chat_id": "",
     "push_telegram_proxy": "",
@@ -496,8 +498,11 @@ DEFAULT_CONFIG = """
         0,
         0,
         0,
+        0,
+        0,
         0
     ],
+    "TacticalChallengeShopCatalog": [],
     "CommonShopRefreshTime": "0",
     "CommonShopList": [
         0,
@@ -515,8 +520,17 @@ DEFAULT_CONFIG = """
         0,
         0,
         0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
         0
     ],
+    "CommonShopCatalog": [],
     "clear_friend_white_list": [],
     "clear_friend_level_limit": -1,
     "clear_friend_last_login_time_days": -1,
@@ -657,12 +671,12 @@ STATIC_DEFAULT_CONFIG = '''
     },
     "main_story_final_episode_num": 6,
     "main_story_available_episodes": {
-        "CN": [1, 2, 3, 4, 5, 6, 7, 8],
+        "CN": [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "Global": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
         "JP": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     },
     "max_region": {
-        "CN": 28,
+        "CN": 29,
         "Global": 28,
         "JP": 30
     },
@@ -3597,8 +3611,8 @@ STATIC_DEFAULT_CONFIG = '''
         ]
     },
     "current_game_activity": {
-        "CN": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics",
-        "Global": "PandemicHazardAMiraclePancake",
+        "CN": "JP_2025_10_22",
+        "Global": "DiveIntoOcean",
         "JP": "ForWhomTheArtIsForTheFateofDecorativePaintingandAesthetics"
     },
     "dailyGameActivity": {

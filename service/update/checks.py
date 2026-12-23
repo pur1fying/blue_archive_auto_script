@@ -1,12 +1,7 @@
 from __future__ import annotations
 
 import time
-import os
-import shutil
-import tempfile
-import zipfile
 from pathlib import Path
-from urllib.parse import urlparse
 from typing import Callable, Union, List, Tuple
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -15,10 +10,13 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from core.utils import is_android_runtime
 from deploy.installer.const import GetShaMethod, get_remote_sha_methods_for_channel, normalize_update_channel
 from deploy.installer.mirrorc_update.const import MirrorCErrorCode
 from deploy.installer.mirrorc_update.mirrorc_updater import MirrorC_Updater
 
+from service.android import updates as android_updates
+from service.update.sources import _github_api_get_latest_sha, _git_wrapper_get_latest_sha
 from service.update.repository import GitOperationHandler, update_repo_to_latest
 from service.update.setup_io import read_setup_toml, write_setup_toml
 from service.update.setup_schema import migrate_to_current_schema, setup_channel
@@ -42,23 +40,6 @@ class VersionInfo:
         }
 
 
-def _github_api_get_latest_sha(config: Dict[str, Any], timeout: float) -> Tuple[bool, str]:
-    owner = config["owner"]
-    repo = config["repo"]
-    branch = config["branch"]
-    url = f"https://api.github.com/repos/{owner}/{repo}/branches/{branch}"
-    try:
-        response = requests.get(url, timeout=timeout)
-        response.raise_for_status()
-        response_json = response.json()
-        sha_value = response_json.get("commit", {}).get("sha")
-        if not sha_value:
-            return False, "Commit SHA not found in GitHub response"
-        return True, sha_value
-    except requests.RequestException as exc:  # pragma: no cover - network errors
-        return False, str(exc)
-
-
 def _mirrorc_api_get_latest_sha(timeout: float, channel: str = "stable") -> Tuple[bool, str]:
     mirrorc_inst = MirrorC_Updater(app="BAAS_repo", current_version="", channel=channel)
     try:
@@ -68,111 +49,6 @@ def _mirrorc_api_get_latest_sha(timeout: float, channel: str = "stable") -> Tupl
         return False, ret.message
     except Exception as exc:  # pragma: no cover - external dependency
         return False, str(exc)
-
-
-def _git_wrapper_get_latest_sha(config: Dict[str, Any], timeout: Optional[float] = None) -> Tuple[bool, str]:
-    """Read a remote SHA with the shared pygit2 backend."""
-    url = config["url"]
-    branch = config["branch"]
-
-    git_ops = GitOperationHandler(Path.cwd())
-
-    try:
-        sha = git_ops.get_remote_latest_sha(url, branch, timeout=timeout)
-        return True, sha
-    except Exception as exc:
-        return False, str(exc)
-
-
-def _github_repo_from_url(url: str) -> Optional[Tuple[str, str]]:
-    lower_url = url.lower()
-    marker = "github.com/"
-    marker_index = lower_url.find(marker)
-    if marker_index >= 0:
-        tail = url[marker_index + len(marker):]
-    else:
-        parsed = urlparse(url)
-        if parsed.netloc.lower() != "githubfast.com":
-            return None
-        tail = parsed.path.lstrip("/")
-
-    tail = tail.split("?", 1)[0].split("#", 1)[0].strip("/")
-    parts = [part for part in tail.split("/") if part]
-    if len(parts) < 2:
-        return None
-    owner, repo = parts[0], parts[1]
-    if repo.endswith(".git"):
-        repo = repo[:-4]
-    return owner, repo
-
-
-def _github_archive_url_for_config(config: Dict[str, Any]) -> Optional[str]:
-    source_url = str(config.get("url") or "")
-    repo_parts = _github_repo_from_url(source_url)
-    if not repo_parts:
-        owner = config.get("owner")
-        repo = config.get("repo")
-        if not owner or not repo:
-            return None
-        repo_parts = (str(owner), str(repo))
-
-    owner, repo = repo_parts
-    branch = str(config.get("branch") or "master")
-    github_archive_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"
-    parsed = urlparse(source_url)
-    host = parsed.netloc.lower()
-    scheme = parsed.scheme or "https"
-
-    if host in {"v4.gh-proxy.org", "v6.gh-proxy.org", "cdn.gh-proxy.org", "gh-proxy.org", "gh.sevencdn.com"}:
-        return f"{scheme}://{host}/{github_archive_url}"
-    if host == "githubfast.com":
-        return f"{scheme}://{host}/{owner}/{repo}/archive/refs/heads/{branch}.zip"
-    return f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}"
-
-
-def _probe_android_archive_url(archive_url: str, timeout: float) -> Tuple[bool, str]:
-    connect_timeout = min(max(float(timeout), 1.0), 8.0)
-    read_timeout = max(float(timeout), connect_timeout)
-    headers = {
-        "User-Agent": "BAAS-Android",
-        "Range": "bytes=0-0",
-    }
-    try:
-        with requests.get(
-            archive_url,
-            stream=True,
-            timeout=(connect_timeout, read_timeout),
-            headers=headers,
-        ) as response:
-            response.raise_for_status()
-            for chunk in response.iter_content(chunk_size=1):
-                if chunk:
-                    break
-        return True, ""
-    except requests.RequestException as exc:
-        return False, str(exc)
-
-
-def _android_http_get_latest_sha(config: Dict[str, Any], timeout: float) -> Tuple[bool, str]:
-    repo_parts = _github_repo_from_url(str(config.get("url") or ""))
-    archive_url = _github_archive_url_for_config(config)
-    if not repo_parts or not archive_url:
-        return _git_wrapper_get_latest_sha(config, timeout)
-
-    ok, error = _probe_android_archive_url(archive_url, timeout)
-    if not ok:
-        return False, error
-
-    owner, repo = repo_parts
-    github_config = {
-        "owner": owner,
-        "repo": repo,
-        "branch": str(config.get("branch") or "master"),
-    }
-    success, sha = _github_api_get_latest_sha(github_config, timeout)
-    if not success:
-        return False, f"Archive source reachable, but GitHub API SHA lookup failed: {sha}"
-    return True, sha
 
 
 def repo_sha_test_configs(channel: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -200,8 +76,8 @@ def test_repo_sha(config: dict[str, Union[str, GetShaMethod]], timeout: float) -
         success, value = _github_api_get_latest_sha(config, timeout)
     elif method == GetShaMethod.MIRRORC_API:
         success, value = _mirrorc_api_get_latest_sha(timeout, str(config.get("channel") or _setup_channel()[0]))
-    elif _is_android_runtime():
-        success, value = _android_http_get_latest_sha(config, timeout)
+    elif is_android_runtime():
+        success, value = android_updates.http_get_latest_sha(config, timeout)
     else:
         success, value = _git_wrapper_get_latest_sha(config, timeout)
     elapsed = time.perf_counter() - start
@@ -338,6 +214,11 @@ def _select_remote_record(
     return next((record for record in results if record.get("success") and record.get("value")), None)
 
 
+def _load_migrated_setup(setup_path: Optional[Path] = None) -> Tuple[Dict[str, Any], Path]:
+    data, path = read_setup_toml(setup_path)
+    return migrate_to_current_schema(data), path
+
+
 def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
     """
     Detect whether a newer version is available.
@@ -347,106 +228,99 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
     structured response that can be consumed by service endpoints.
     """
     try:
-        if _is_android_runtime():
-            setup_toml, path = read_setup_toml()
-            setup_toml = migrate_to_current_schema(setup_toml)
+        is_android = is_android_runtime()
+        if is_android:
+            setup_toml, setup_path = _load_migrated_setup()
             local_version = setup_toml["general"].get("current_baas_sha", "")
-            if setup_toml["general"].get("no_update", False):
-                return {
-                    "local": local_version,
-                    "remote": local_version,
-                    "update_available": False,
-                    "skipped": True,
-                    "reason": "no_update",
-                    "channel": setup_channel(setup_toml),
-                    "method": "github",
-                }
-            channel = setup_channel(setup_toml)
-            source = _github_archive_config(channel)
-            success, remote_version = _github_api_get_latest_sha(source, timeout)
-            if not success:
-                remote_version = None
-            return {
-                "local": local_version,
-                "remote": remote_version,
-                "update_available": bool(local_version and remote_version and local_version != remote_version),
-                "channel": channel,
-                "method": "github",
-                "setup_path": str(path),
-            }
+            _branch = "master"
+        else:
+            local_info, setup_toml, _branch = get_local_version()
+            setup_toml = migrate_to_current_schema(setup_toml)
+            local_version = local_info.version
+            setup_path = local_info.path
 
-        local_info, setup_toml, _branch = get_local_version()
-        setup_toml = migrate_to_current_schema(setup_toml)
+        channel = setup_channel(setup_toml)
         if setup_toml["general"].get("no_update", False):
             return {
-                "local": local_info.version,
-                "remote": local_info.version,
+                "local": local_version,
+                "remote": local_version,
                 "update_available": False,
                 "skipped": True,
                 "reason": "no_update",
-                "channel": setup_channel(setup_toml),
-                "method": setup_toml["general"].get("get_remote_sha_method"),
+                "channel": channel,
+                "method": "github" if is_android else setup_toml["general"].get("get_remote_sha_method"),
             }
-        channel = setup_channel(setup_toml)
-        setup_toml["general"]["channel"] = channel
-        repo_methods = get_remote_sha_methods_for_channel(channel)
-        method_name = setup_toml["general"].get("get_remote_sha_method", None)
-        method_names = {method.get("name") for method in repo_methods}
-        if method_name and method_name not in method_names:
-            method_name = "github"
-            setup_toml["general"]["get_remote_sha_method"] = method_name
-            write_setup_toml(setup_toml, local_info.path)
-        if not method_name:
-            repo_results = test_all_repo_sha(timeout=timeout, channel=channel)
-            selected = _select_remote_record(local_info.version, repo_results)
-            method_name = selected.get("name") if selected else "github"
-            setup_toml["general"]["get_remote_sha_method"] = method_name
-            write_setup_toml(setup_toml, local_info.path)
 
-        for ind, x in enumerate(repo_methods):
-            x["channel"] = channel
-            if "branch" in x:
-                repo_methods[ind]["branch"] = _branch
+        if is_android:
+            source = android_updates.github_archive_config(channel)
+            success, remote_version = _github_api_get_latest_sha(source, timeout)
+            if not success:
+                remote_version = None
+            selected_method = "github"
+        else:
+            setup_toml["general"]["channel"] = channel
+            repo_methods = get_remote_sha_methods_for_channel(channel)
+            method_name = setup_toml["general"].get("get_remote_sha_method", None)
+            method_names = {method.get("name") for method in repo_methods}
+            if method_name and method_name not in method_names:
+                method_name = "github"
+                setup_toml["general"]["get_remote_sha_method"] = method_name
+                write_setup_toml(setup_toml, setup_path)
+            if not method_name:
+                repo_results = test_all_repo_sha(timeout=timeout, channel=channel)
+                selected = _select_remote_record(local_version, repo_results)
+                method_name = selected.get("name") if selected else "github"
+                setup_toml["general"]["get_remote_sha_method"] = method_name
+                write_setup_toml(setup_toml, setup_path)
 
-        method_config = next((x for x in repo_methods if x.get('name') == method_name), repo_methods[0])
-        repo_result = test_repo_sha(method_config, timeout=timeout)
-        if not repo_result.get("success"):
-            fallback_results = []
-            for candidate in repo_methods:
-                if candidate.get("name") == method_config.get("name"):
-                    continue
-                candidate_result = test_repo_sha(candidate, timeout=timeout)
-                fallback_results.append(candidate_result)
-                if candidate_result.get("success") and candidate_result.get("value"):
-                    method_config = candidate
-                    repo_result = candidate_result
-                    setup_toml["general"]["get_remote_sha_method"] = candidate.get("name")
-                    write_setup_toml(setup_toml, local_info.path)
-                    break
-            else:
-                selected = _select_remote_record(local_info.version, fallback_results)
-                if selected:
-                    selected_name = selected.get("name")
-                    method_config = next(
-                        (x for x in repo_methods if x.get("name") == selected_name),
-                        method_config,
-                    )
-                    repo_result = selected
-        remote_version = repo_result.get("value") if repo_result else None
+            for ind, x in enumerate(repo_methods):
+                x["channel"] = channel
+                if "branch" in x:
+                    repo_methods[ind]["branch"] = _branch
+
+            method_config = next((x for x in repo_methods if x.get('name') == method_name), repo_methods[0])
+            repo_result = test_repo_sha(method_config, timeout=timeout)
+            if not repo_result.get("success"):
+                fallback_results = []
+                for candidate in repo_methods:
+                    if candidate.get("name") == method_config.get("name"):
+                        continue
+                    candidate_result = test_repo_sha(candidate, timeout=timeout)
+                    fallback_results.append(candidate_result)
+                    if candidate_result.get("success") and candidate_result.get("value"):
+                        method_config = candidate
+                        repo_result = candidate_result
+                        setup_toml["general"]["get_remote_sha_method"] = candidate.get("name")
+                        write_setup_toml(setup_toml, setup_path)
+                        break
+                else:
+                    selected = _select_remote_record(local_version, fallback_results)
+                    if selected:
+                        selected_name = selected.get("name")
+                        method_config = next(
+                            (x for x in repo_methods if x.get("name") == selected_name),
+                            method_config,
+                        )
+                        repo_result = selected
+            remote_version = repo_result.get("value") if repo_result else None
+            selected_method = method_config.get("name")
 
         update_available = (
-            bool(local_info.version)
+            bool(local_version)
             and bool(remote_version)
-            and local_info.version != remote_version
+            and local_version != remote_version
         )
 
-        return {
-            "local": local_info.version,
+        result = {
+            "local": local_version,
             "remote": remote_version,
             "update_available": update_available,
             "channel": channel,
-            "method": method_config.get("name"),
+            "method": selected_method,
         }
+        if is_android:
+            result["setup_path"] = str(setup_path)
+        return result
 
     except:
         import traceback
@@ -455,138 +329,27 @@ def check_for_update(timeout: float = 3.0) -> Dict[str, Any]:
 
 
 def _is_android_runtime() -> bool:
-    return os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}
-
-
-def _github_archive_config(channel: str) -> Dict[str, Any]:
-    methods = get_remote_sha_methods_for_channel(channel)
-    for method in methods:
-        if method.get("method") == GetShaMethod.GITHUB_API:
-            return method
-    raise RuntimeError(f"No GitHub API update source configured for channel: {channel}")
-
-
-def _android_archive_config(data: Dict[str, Any], channel: str) -> Dict[str, Any]:
-    methods = get_remote_sha_methods_for_channel(channel)
-    method_name = data.get("general", {}).get("get_remote_sha_method")
-    if method_name:
-        selected = next((method for method in methods if method.get("name") == method_name), None)
-        if selected and _github_archive_url_for_config(selected):
-            return selected
-    return _github_archive_config(channel)
-
-
-def _copy_android_update_tree(source_root: Path, target_root: Path) -> None:
-    keep_names = {
-        "config",
-        "log",
-        "tmp",
-        ".git",
-        ".venv",
-        ".env",
-        "__pycache__",
-        ".pytest_cache",
-    }
-    for item in source_root.iterdir():
-        if item.name in keep_names:
-            continue
-        target = target_root / item.name
-        if item.is_dir():
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(item, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-        elif item.is_file() and item.name != "setup.toml":
-            shutil.copy2(item, target)
-
-
-def _android_update_to_latest(
-    setup_path: Union[Path, None] = None,
-    progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
-) -> Dict[str, Any]:
-    def emit(stage: str, **payload: Any) -> None:
-        if progress:
-            progress(stage, payload)
-
-    emit("read_setup")
-    data, path = read_setup_toml(setup_path)
-    data = migrate_to_current_schema(data)
-    if data["general"].get("no_update", False):
-        emit("skipped", reason="no_update")
-        return {"status": "skipped", "reason": "no_update"}
-
-    channel = setup_channel(data)
-    github_source = _github_archive_config(channel)
-    archive_source = _android_archive_config(data, channel)
-    emit("fetch_sha", channel=channel, method=archive_source.get("name") or "github")
-    ok, remote_sha = _github_api_get_latest_sha(github_source, 10.0)
-    if not ok or not remote_sha:
-        raise RuntimeError(f"Failed to fetch Android update SHA: {remote_sha}")
-    emit("remote_sha", sha=remote_sha)
-
-    archive_url = _github_archive_url_for_config(archive_source)
-    if not archive_url:
-        raise RuntimeError(f"Failed to resolve Android update archive URL for source: {archive_source.get('name')}")
-    target_root = Path.cwd()
-    with tempfile.TemporaryDirectory(prefix="baas-android-update-") as tmp_dir:
-        tmp = Path(tmp_dir)
-        archive_path = tmp / "repo.zip"
-        emit("download_start", url=archive_url)
-        response = requests.get(archive_url, stream=True, timeout=60)
-        response.raise_for_status()
-        total_size = int(response.headers.get("content-length") or 0)
-        downloaded = 0
-        last_reported = 0
-        with archive_path.open("wb") as fp:
-            for chunk in response.iter_content(chunk_size=1024 * 256):
-                if chunk:
-                    fp.write(chunk)
-                    downloaded += len(chunk)
-                    if downloaded - last_reported >= 1024 * 1024:
-                        last_reported = downloaded
-                        emit("download_progress", downloaded=downloaded, total=total_size)
-        emit("download_done", downloaded=downloaded, total=total_size)
-        emit("extract_start")
-        with zipfile.ZipFile(archive_path) as archive:
-            archive.extractall(tmp)
-        roots = [child for child in tmp.iterdir() if child.is_dir()]
-        if not roots:
-            raise RuntimeError("Downloaded Android update archive is empty")
-        emit("copy_start", source=str(roots[0]), target=str(target_root))
-        _copy_android_update_tree(roots[0], target_root)
-        emit("copy_done")
-
-    data["general"]["current_baas_sha"] = remote_sha
-    data["general"]["channel"] = channel
-    data["paths"]["baas_root_path"] = "."
-    emit("write_setup", path=str(path))
-    write_setup_toml(data, path)
-    emit("done", sha=remote_sha)
-    return {
-        "status": "updated",
-        "current": remote_sha,
-        "restart_required": True,
-        "method": archive_source.get("name") or "github-archive",
-        "channel": channel,
-    }
+    return is_android_runtime()
 
 
 def update_to_latest_with_progress(
     setup_path: Union[Path, None] = None,
     progress: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ):
-    if _is_android_runtime():
-        return _android_update_to_latest(setup_path, progress=progress)
-    if progress:
-        progress("update_start", {})
-    data, path = read_setup_toml(setup_path)
-    data = migrate_to_current_schema(data)
-    if data["general"].get("no_update", False):
+    def emit(stage: str, **payload: Any) -> None:
         if progress:
-            progress("skipped", {"reason": "no_update"})
+            progress(stage, payload)
+
+    is_android = is_android_runtime()
+    emit("read_setup" if is_android else "update_start")
+    data, path = _load_migrated_setup(setup_path)
+    if data["general"].get("no_update", False):
+        emit("skipped", reason="no_update")
         return {"status": "skipped", "reason": "no_update"}
+    if is_android:
+        return android_updates.apply_archive_update(data, path, emit)
     update_repo_to_latest(data, path)
-    if progress:
-        progress("done", {})
+    emit("done")
 
 
 def update_to_latest(setup_path: Union[Path, None] = None):

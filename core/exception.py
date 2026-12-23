@@ -56,6 +56,14 @@ class OcrInternalError(Exception):
         super().__init__(self.message)
 
 
+class RuntimeInitializationError(RuntimeError):
+    """Structured error raised when backend runtime initialization fails."""
+
+    def __init__(self, stage: str, message: str) -> None:
+        super().__init__(message)
+        self.stage = stage
+
+
 class LogTraceback:
     def __init__(self, title=None, message=None, context=None):
         traceback.print_exc()

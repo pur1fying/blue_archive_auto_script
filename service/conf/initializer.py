@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 from pathlib import Path
 from typing import Iterable, Union
 
@@ -11,7 +12,10 @@ prepare_service_imports()
 
 from core.config import default_config
 from core.config.config_set import ConfigSet
+from core.config.shop import SHOP_CONFIG_SPECS, shop_needs_review
 from .paths import ensure_safe_config_id, resolve_config_dir
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigInitializer:
@@ -105,11 +109,48 @@ class ConfigInitializer:
                 data["name"] = name
             if server is not None:
                 data["server"] = server
+            self._sync_shop_catalog_snapshots(config_id, data)
             self._write_json(path, data, indent=2)
         except Exception:  # noqa: BLE001 - preserve recovery behavior
             if path.exists():
                 path.unlink()
-            path.write_text(default_config.DEFAULT_CONFIG, encoding="utf-8")
+            recovered = json.loads(default_config.DEFAULT_CONFIG)
+            if name is not None:
+                recovered["name"] = name
+            if server is not None:
+                recovered["server"] = server
+            self._sync_shop_catalog_snapshots(config_id, recovered)
+            self._write_json(path, recovered, indent=2)
+
+    @staticmethod
+    def _sync_shop_catalog_snapshots(config_id: str, data: dict) -> None:
+        """Record or preserve per-profile shop catalog snapshots without dropping user selections."""
+        server_mode = ConfigSet.get_server_mode(data.get("server"))
+        if server_mode is None:
+            return
+        static_data = json.loads(default_config.STATIC_DEFAULT_CONFIG)
+        for list_key, catalog_key, price_key in SHOP_CONFIG_SPECS:
+            catalog_by_server = static_data.get(price_key, {})
+            if server_mode not in catalog_by_server:
+                continue
+            current_catalog = catalog_by_server[server_mode]
+            expected_len = len(current_catalog)
+            selection = data.get(list_key)
+            snapshot = data.get(catalog_key)
+            if shop_needs_review(selection, snapshot, current_catalog):
+                if not isinstance(snapshot, list):
+                    data[catalog_key] = []
+                logger.warning(
+                    "Profile %s %s differs from %s catalog (selection=%d, snapshot=%d, current=%d); "
+                    "preserving snapshot and selection for migration.",
+                    config_id, list_key, server_mode, len(selection), len(data[catalog_key]), expected_len,
+                )
+                continue
+
+            # Only an empty selection can be resized. Backfill compatible legacy profiles in place.
+            if not isinstance(selection, list) or not any(selection):
+                data[list_key] = [0] * expected_len
+            data[catalog_key] = current_catalog
 
     @staticmethod
     def update_config_reserve_old(config_old: dict, config_new: dict) -> dict:

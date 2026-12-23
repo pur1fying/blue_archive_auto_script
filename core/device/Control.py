@@ -1,9 +1,11 @@
 import sys
 
+from core.device.android_local import resolve_android_local_adapters
 from core.device.control.nemu import NemuControl
 from core.device.control.adb import AdbControl
 from core.device.control.uiautomator2 import U2Control
 from core.device.control.scrcpy import ScrcpyControl
+from core.utils import is_android_runtime
 
 
 class Control:
@@ -19,27 +21,31 @@ class Control:
         self.init_control_instance()
 
     def init_control_instance(self):
-        self.method = self.config.control_method
-        self.logger.info("Control method : " + self.method)
+        control_cls = None
 
         if self.Baas_instance.is_android_device:
-            if self.method == "nemu":
-                self.control_instance = NemuControl(self.connection)
-            elif self.method == "adb":
-                self.control_instance = AdbControl(self.connection)
-            elif self.method == "uiautomator2":
-                self.control_instance = U2Control(self.connection)
-            elif self.method == "scrcpy":
-                self.control_instance = ScrcpyControl(self.connection)
+            if is_android_runtime():
+                self.method, control_cls, _ = resolve_android_local_adapters()
+                self.config.control_method = self.method
+            else:
+                self.method = self.config.control_method
+                control_cls = {
+                    "nemu": NemuControl,
+                    "adb": AdbControl,
+                    "uiautomator2": U2Control,
+                    "scrcpy": ScrcpyControl,
+                }.get(self.method)
         else:
-            if sys.platform == "win32":
+            self.method = self.config.control_method
+            if sys.platform == "win32" and self.method == "pyautogui":
                 from core.device.control.pyautogui import PyautoguiControl
-                if self.method == "pyautogui":
-                    self.control_instance = PyautoguiControl(self.connection)
+                control_cls = PyautoguiControl
 
-        if self.control_instance is None:
+        self.logger.kv("Control Method", self.method)
+        if control_cls is None:
             self.logger.error(f"Unsupported control method: {self.method}, please check your config and select a valid control method.")
             raise ValueError("Invalid Control Method")
+        self.control_instance = control_cls(self.connection)
 
     def click(self, x, y):
         self.control_instance.click(x, y)

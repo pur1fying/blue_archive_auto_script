@@ -10,7 +10,7 @@ from core.image import compare_image, search_in_area, resize_ss_image, check_geo
 from core.color import rgb_in_range
 from core.exception import FunctionCallTimeout
 from core.geometry.parallelogram import Parallelogram
-from core.picture import GAME_ONE_TIME_POP_UPS, co_detect
+from core.picture import GAME_ONE_TIME_POP_UPS, MAIN_PAGE_BUS_BUTTON, co_detect
 from module.main_story import set_acc_and_auto
 
 FINAL_RESTRICTION_RLS_CLEAR_UNIT_ROW_COUNT = 4
@@ -768,7 +768,7 @@ def to_page_select_stage_menu(self):
     if isinstance(getattr(self, "rgb_feature", None), dict):
         self.rgb_feature.setdefault("story_spoiler_warning", STORY_SPOILER_WARNING_FEATURE)
     rgb_possibles = {
-        "main_page": (1195, 576),
+        "main_page": MAIN_PAGE_BUS_BUTTON[self.server],
         "story_spoiler_warning": (772, 658),
     }
 

@@ -1,10 +1,12 @@
 import sys
+import time
 
+from core.device.android_local import resolve_android_local_adapters
 from core.device.screenshot.scrcpy import ScrcpyScreenshot
 from core.device.screenshot.nemu import NemuScreenshot
 from core.device.screenshot.adb import AdbScreenshot
 from core.device.screenshot.uiautomator2 import U2Screenshot
-import time
+from core.utils import is_android_runtime
 
 
 class Screenshot:
@@ -18,35 +20,40 @@ class Screenshot:
         self.config_set = Baas_instance.get_config()
         self.config = self.config_set.config
         self.logger = Baas_instance.get_logger()
-        self.set_screenshot_interval(float(self.config.screenshot_interval))
         self.last_screenshot_time = time.time()
         self.init_screenshot_instance()
+        self.set_screenshot_interval(float(self.config.screenshot_interval))
 
     def init_screenshot_instance(self):
-        self.method = self.config.screenshot_method
-        self.logger.info("Screenshot method : " + self.method)
+        screenshot_cls = None
 
         if self.Baas_instance.is_android_device:
-            if self.method == "nemu":
-                self.screenshot_instance = NemuScreenshot(self.connection)
-            elif self.method == "adb":
-                self.screenshot_instance = AdbScreenshot(self.connection)
-            elif self.method == "uiautomator2":
-                self.screenshot_instance = U2Screenshot(self.connection)
-            elif self.method == "scrcpy":
-                self.screenshot_instance = ScrcpyScreenshot(self.connection)
+            if is_android_runtime():
+                self.method, _, screenshot_cls = resolve_android_local_adapters()
+                self.config.screenshot_method = self.method
+            else:
+                self.method = self.config.screenshot_method
+                screenshot_cls = {
+                    "nemu": NemuScreenshot,
+                    "adb": AdbScreenshot,
+                    "uiautomator2": U2Screenshot,
+                    "scrcpy": ScrcpyScreenshot,
+                }.get(self.method)
         else:
+            self.method = self.config.screenshot_method
             if sys.platform == "win32":
-                from core.device.screenshot.pyautogui import PyautoguiScreenshot
-                from core.device.screenshot.mss import MssScreenshot
                 if self.method == "pyautogui":
-                    self.screenshot_instance = PyautoguiScreenshot(self.connection)
+                    from core.device.screenshot.pyautogui import PyautoguiScreenshot
+                    screenshot_cls = PyautoguiScreenshot
                 elif self.method == "mss":
-                    self.screenshot_instance = MssScreenshot(self.connection)
+                    from core.device.screenshot.mss import MssScreenshot
+                    screenshot_cls = MssScreenshot
 
-        if self.screenshot_instance is None:
+        self.logger.kv("Screenshot Method", self.method)
+        if screenshot_cls is None:
             self.logger.error(f"Unsupported screenshot method: {self.method}, please check your config and select a valid screenshot method.")
             raise ValueError("Invalid Screenshot Method")
+        self.screenshot_instance = screenshot_cls(self.connection)
 
     def screenshot(self):
         self.ensure_interval()
@@ -60,7 +67,7 @@ class Screenshot:
         if interval < 0.3:
             self.logger.warning("screenshot_interval must be greater than 0.3")
             interval = 0.3
-        self.logger.info("screenshot_interval set to " + str(interval))
+        self.logger.kv("Screenshot Interval", f"{interval}s")
         self.screenshot_interval = interval
         return interval
 

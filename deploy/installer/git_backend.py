@@ -177,11 +177,73 @@ def fetch_and_reset_branch(repo, branch: str, *, remote_name: str = "origin", ca
         remote.fetch([refspec], callbacks=callbacks or NonInteractiveCallbacks(), proxy=git_proxy(remote.url))
     commit = repo.revparse_single(remote_ref).peel(pygit2.Commit)
     local_ref = f"refs/heads/{branch}"
-    repo.references.create(local_ref, commit.id, force=True)
-    repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]
-    repo.set_head(local_ref)
-    repo.reset(commit.id, ResetMode.HARD)
+    # Remember the installed state before moving the branch ref. If the hard
+    # reset fails (for example a locked executable on Windows), leaving HEAD
+    # at the new revision while the files are still stale would make every
+    # later SHA-based update check report "up to date" forever. An
+    # initialized repository may still have an unborn HEAD (no commits yet);
+    # repo.head raises there, so read the symbolic HEAD target instead.
+    try:
+        previous_ref = repo.references[local_ref].target
+    except KeyError:
+        previous_ref = None
+    if repo.head_is_unborn:
+        previous_head = repo.references["HEAD"].target
+    elif repo.head_is_detached:
+        previous_head = repo.head.target
+    else:
+        previous_head = repo.head.name
+    try:
+        repo.references.create(local_ref, commit.id, force=True)
+        repo.branches.local[branch].upstream = repo.branches.remote[f"{remote_name}/{branch}"]
+        repo.set_head(local_ref)
+        repo.reset(commit.id, ResetMode.HARD)
+    except Exception as exc:
+        _restore_after_failed_reset(
+            repo, local_ref, previous_ref, previous_head, exc
+        )
+        raise
     return str(commit.id)
+
+
+def _restore_after_failed_reset(
+    repo, ref_name: str, previous_ref, previous_head, error: Exception
+) -> None:
+    """Restore refs moved before a failed reset.
+
+    The original update error remains the primary exception. If the rollback
+    itself fails, a RuntimeError naming the rollback failures and warning
+    about a potentially inconsistent repository is raised instead (chained
+    from the original error), so a silent repository corruption is not
+    possible.
+    """
+    rollback_errors = []
+    try:
+        _restore_reference(repo, ref_name, previous_ref)
+    except Exception as rollback_error:
+        rollback_errors.append(f"branch ref {ref_name}: {rollback_error}")
+    if previous_head is not None:
+        try:
+            repo.set_head(previous_head)
+        except Exception as rollback_error:
+            rollback_errors.append(f"HEAD: {rollback_error}")
+    if rollback_errors:
+        raise RuntimeError(
+            f"{error}; rollback failed ({'; '.join(rollback_errors)}); "
+            "the repository may be inconsistent"
+        ) from error
+
+
+def _restore_reference(repo, ref_name: str, target) -> None:
+    """Restore a branch ref moved before a failed reset.
+
+    Raises on failure; the caller reports it alongside the original error.
+    """
+    if target is None:
+        if ref_name in repo.references:
+            repo.references.delete(ref_name)
+    else:
+        repo.references.create(ref_name, target, force=True)
 
 
 def rollback_repository(repo, target: str) -> str:

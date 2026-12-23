@@ -10,6 +10,7 @@ from typing import Optional
 
 import pygit2
 import requests
+from pygit2.enums import ResetMode
 from deploy.installer.git_backend import (
     clone_repository, ensure_origin, fetch_and_reset_branch, install_staged_repository, remote_branch_sha,
 )
@@ -24,6 +25,16 @@ if sys.stdin is None:
 # ================================
 
 from core.exception import OcrInternalError
+from core.ocr.baas_ocr_client.android_paths import (
+    ANDROID_SERVER_LIBRARY_NAME,
+    ANDROID_VERSION_FILENAME,
+    android_internal_runtime_root,
+    android_library_abi_dir,
+    android_ocr_branch,
+    android_server_library_path,
+    is_android_runtime,
+    read_version_file,
+)
 
 if sys.platform not in ["win32", "linux", "darwin"]:
     raise Exception("Ocr Unsupported platform " + sys.platform)
@@ -45,14 +56,7 @@ SERVER_INSTALLER_DIR_PATH = os.path.dirname(os.path.abspath(__file__))
 
 
 def _android_ocr_branch() -> Optional[str]:
-    if os.getenv("BAAS_ANDROID", "").lower() not in {"1", "true", "yes", "on"}:
-        return None
-    arch = platform.machine().lower()
-    if arch in {"aarch64", "arm64"}:
-        return "android-arm64-v8a"
-    if arch in {"x86_64", "amd64"}:
-        return "android-x86_64"
-    raise Exception("Unsupported Android machine architecture " + arch)
+    return android_ocr_branch(strict=True)
 
 
 branch_map = {
@@ -70,64 +74,50 @@ if TARGET_BRANCH is None:
 SERVER_BIN_DIR = os.path.join(SERVER_INSTALLER_DIR_PATH, "bin-android", TARGET_BRANCH) if TARGET_BRANCH.startswith(
     "android-"
 ) else os.path.join(SERVER_INSTALLER_DIR_PATH, "bin")
-ANDROID_VERSION_FILE = os.path.join(SERVER_BIN_DIR, ".baas-ocr-prebuild-sha")
+ANDROID_VERSION_FILE = os.path.join(SERVER_BIN_DIR, ANDROID_VERSION_FILENAME)
+
 
 def _is_android_runtime() -> bool:
-    return os.getenv("BAAS_ANDROID", "").lower() in {"1", "true", "yes", "on"}
+    return is_android_runtime()
 
 
 def _android_library_abi_dir() -> str:
-    if TARGET_BRANCH == "android-arm64-v8a":
-        return "arm64-v8a"
-    if TARGET_BRANCH == "android-x86_64":
-        return "x86_64"
-    raise OcrInternalError(f"Unsupported Android OCR branch: {TARGET_BRANCH}")
+    try:
+        return android_library_abi_dir(TARGET_BRANCH)
+    except RuntimeError as exc:
+        raise OcrInternalError(str(exc)) from exc
 
 
 def _server_binary_path() -> str:
     if TARGET_BRANCH.startswith("android-"):
-        return os.path.join(SERVER_BIN_DIR, "lib", _android_library_abi_dir(), "libBAAS_ocr_server.so")
+        return android_server_library_path(SERVER_BIN_DIR, TARGET_BRANCH)
     return os.path.join(SERVER_BIN_DIR, "BAAS_ocr_server.exe" if sys.platform == "win32" else "BAAS_ocr_server")
 
 
 def _android_internal_runtime_root() -> str:
-    internal_root = os.getenv("BAAS_ANDROID_INTERNAL_FILES_DIR", "").strip()
-    if not internal_root:
-        return ""
-    return os.path.join(internal_root, "ocr-runtime", TARGET_BRANCH)
+    return android_internal_runtime_root(TARGET_BRANCH)
 
 
 def _android_internal_binary_path() -> str:
     runtime_root = _android_internal_runtime_root()
     if not runtime_root:
         return ""
-    return os.path.join(runtime_root, "lib", _android_library_abi_dir(), "libBAAS_ocr_server.so")
+    return android_server_library_path(runtime_root, TARGET_BRANCH)
 
 
 def _android_internal_version_file() -> str:
     runtime_root = _android_internal_runtime_root()
     if not runtime_root:
         return ""
-    return os.path.join(runtime_root, ".baas-ocr-prebuild-sha")
+    return os.path.join(runtime_root, ANDROID_VERSION_FILENAME)
 
 
 def _read_android_installed_sha() -> str:
-    try:
-        with open(ANDROID_VERSION_FILE, "r", encoding="utf-8") as fp:
-            return fp.read().strip()
-    except OSError:
-        return ""
+    return read_version_file(ANDROID_VERSION_FILE)
 
 
 def _read_android_internal_sha() -> str:
-    version_file = _android_internal_version_file()
-    if not version_file:
-        return ""
-    try:
-        with open(version_file, "r", encoding="utf-8") as fp:
-            return fp.read().strip()
-    except OSError:
-        return ""
+    return read_version_file(_android_internal_version_file())
 
 
 def _get_android_remote_sha(branch: str) -> Optional[str]:
@@ -161,9 +151,8 @@ def _download_android_archive(branch: str, archive_path: str, logger=None) -> st
 
 
 def _find_android_archive_root(extract_root: str) -> str:
-    library_name = "libBAAS_ocr_server.so"
     for current_root, _dirs, files in os.walk(extract_root):
-        if library_name in files and os.path.basename(current_root) == _android_library_abi_dir():
+        if ANDROID_SERVER_LIBRARY_NAME in files and os.path.basename(current_root) == _android_library_abi_dir():
             return os.path.dirname(os.path.dirname(current_root))
     candidates = [
         os.path.join(extract_root, name)
@@ -218,6 +207,43 @@ def _install_android_prebuild(logger) -> None:
     with open(ANDROID_VERSION_FILE, "w", encoding="utf-8") as fp:
         fp.write(remote_sha or source_url)
     logger.info("Ocr Server Install success.")
+
+
+def _has_tracked_drift(repo_path: str) -> bool:
+    """Return True when tracked files differ from the recorded revision."""
+    # Android installs ZIP archives and older APKs only provide ResetMode.
+    from pygit2.enums import FileStatus
+
+    # Exclude untracked runtime data (config/, output/) and ignored paths.
+    tracked_changes = (
+        FileStatus.INDEX_MODIFIED | FileStatus.INDEX_DELETED |
+        FileStatus.INDEX_RENAMED | FileStatus.INDEX_TYPECHANGE |
+        FileStatus.WT_MODIFIED | FileStatus.WT_DELETED |
+        FileStatus.WT_TYPECHANGE | FileStatus.WT_RENAMED |
+        FileStatus.WT_UNREADABLE | FileStatus.CONFLICTED
+    )
+    repo = pygit2.Repository(repo_path)
+    try:
+        status = repo.status()
+    finally:
+        repo.free()
+    return any(int(entry) & tracked_changes for entry in status.values())
+
+
+def _repair_if_drifted(manager, logger) -> bool:
+    """Repair drifted tracked files locally; return True when repaired.
+
+    The repair resets to the recorded revision, so it works without any
+    network access. The prebuild repository tracks only shipped files, and
+    the updater discards tracked local changes anyway.
+    """
+    if not _has_tracked_drift(manager.repo_path):
+        return False
+    logger.warning(
+        "Installed OCR files differ from the recorded revision; repairing."
+    )
+    manager.repair_worktree()
+    return True
 
 
 class OcrRepoManager:
@@ -280,6 +306,25 @@ class OcrRepoManager:
             if repo is not None:
                 repo.free()
 
+    def repair_worktree(self) -> None:
+        """Reset the working tree back to the recorded revision.
+
+        Used when the recorded SHA already matches the remote but tracked
+        files drifted (for example after an interrupted update). No network
+        access is needed.
+        """
+        self.logger.info("Repairing OCR files to the recorded revision...")
+        repo = None
+        try:
+            repo = pygit2.Repository(self.repo_path)
+            repo.reset(repo.head.target, ResetMode.HARD)
+        except Exception as exc:
+            self.logger.error("Failed to repair the BAAS_ocr_server files.")
+            raise OcrInternalError(f"Repair failed: {exc}") from exc
+        finally:
+            if repo is not None:
+                repo.free()
+
 
 def check_git(logger):
     """
@@ -315,6 +360,8 @@ def check_git(logger):
 
     if not remote_sha:
         logger.warning(f"Remote branch '{TARGET_BRANCH}' not found.")
+        # Tracked-file repair is local and does not need the remote.
+        _repair_if_drifted(manager, logger)
         return
 
     logger.info(f"remote_sha: {remote_sha}")
@@ -322,7 +369,11 @@ def check_git(logger):
 
     # 4. Update if necessary
     if local_sha == remote_sha:
-        logger.info("Ocr Server No updates available.")
+        # The recorded revision can match while the working tree drifted
+        # (interrupted reset, partially written files). Repair instead of
+        # skipping; see _repair_if_drifted for the policy.
+        if not _repair_if_drifted(manager, logger):
+            logger.info("Ocr Server No updates available.")
         return
 
     # Perform update using the same pygit2 backend as installation.

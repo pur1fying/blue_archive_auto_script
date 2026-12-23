@@ -7,7 +7,7 @@ x_y_range = {
     'insufficient-inventory-space': (494, 391, 770, 453),
     'login-store': (551, 145, 730, 182),
     'login-feature': (40, 625, 96, 649),
-    'news': (50, 102, 96, 144),
+    'news': (38, 85, 70, 114),
     'daily-attendance': (540, 90, 1100, 174),
     'skip-notice': (570, 309, 701, 353),
     'full-notice': (397, 294, 871, 370),

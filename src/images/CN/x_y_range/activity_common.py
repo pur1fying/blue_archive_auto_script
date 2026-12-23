@@ -1,6 +1,7 @@
 prefix = 'activity'
 path = 'activity/common'
 x_y_range = {
+    'reward-acquired': (494, 129, 786, 193),
     'story-fight-success-confirm': (602, 644, 677, 689),
     'play-guide': (535, 132, 656, 171),
     'menu': (103, 7, 300, 38),
@@ -32,6 +33,7 @@ x_y_range = {
     'challenge-not-chosen-0': (1094, 89, 1149, 127),
     'challenge-chosen-0': (1094, 89, 1149, 127),
     "self-formation": (102, 7, 250, 38),
-    "formation": (102, 7, 250, 38),
+    "formation": (105, 7, 199, 38),
+    "unit-formation": (105, 7, 199, 38),
     'task-no-goals': (352, 387, 519, 411)
 }

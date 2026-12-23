@@ -9,6 +9,8 @@ from uiautomator2.version import (__apk_version__, __atx_agent_version__, __vers
 import os
 import json
 
+from core.utils import is_android_runtime
+
 appdir = os.path.join(os.path.expanduser("~"), '.uiautomator2')
 
 GITHUB_BASEURL = "https://github.com/openatx"
@@ -19,6 +21,9 @@ class U2Client:
 
     def __init__(self, serial):
         self.serial = serial
+        if is_android_runtime() and not serial.startswith(("http://", "https://")):
+            self.connection = u2.connect("http://" + serial)
+            return
         if ":" in serial:
             self.connection = u2.connect(serial)
         else:

@@ -21,8 +21,8 @@ def implement(self):
     if left_create_times <= 0:
         create_flag = False
         use_acceleration_ticket = False
-    status = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
-    while self.flag_run and create_flag:
+    status, use_acceleration_ticket = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
+    while self.flag_run and create_flag and status:
         if status == ["unfinished", "unfinished", "unfinished"] and (not use_acceleration_ticket):
             self.logger.info("-- Stop Crafting --")
             break
@@ -46,17 +46,21 @@ def implement(self):
                         create_phase(self, 3)
                 confirm_select_node(self, 1)
                 need_acc_collect = True
-                self.config.alreadyCreateTime += 1
-                self.config_set.save()
+                self.config.alreadyCreateTime = int(self.config.alreadyCreateTime) + 1
+                self.config_set.set("alreadyCreateTime", self.config.alreadyCreateTime)
                 self.logger.info("Today Total Create Times : [ " + str(self.config.alreadyCreateTime) + " ].")
                 to_manufacture_store(self)
-                if self.config.alreadyCreateTime >= self.config.createTime:
+                if int(self.config.alreadyCreateTime) >= int(self.config.createTime):
                     create_flag = False
                     need_acc_collect = False
+                    status = check_crafting_list_status(self)
                     break
         if need_acc_collect:
-            status = receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket)
-    get_next_execute_time(self, status)
+            status, use_acceleration_ticket = receive_objects_and_check_crafting_list_status(
+                self, use_acceleration_ticket
+            )
+    if status and self.flag_run:
+        get_next_execute_time(self, status)
     return True
 
 
@@ -252,7 +256,7 @@ def select_item(self, check_state, item_name, weight):
 def to_manufacture_store(self, skip_first_screenshot=False):
     crafting_x = {
         'CN': 680,
-        'Global': 680,
+        'Global': 652,
         'JP': 652,
     }
     rgb_possibles = {
@@ -292,13 +296,23 @@ def receive_objects_and_check_crafting_list_status(self, use_acceleration_ticket
         status = check_crafting_list_status(self)
         self.logger.info("Crafting List Status: " + str(status))
         if ("unfinished" in status and use_acceleration_ticket) or "finished" in status:
-            collect(self, status, use_acceleration_ticket)
+            use_acceleration_ticket = collect(self, status, use_acceleration_ticket)
         elif "empty" in status or status.count("unfinished") == 3:
-            return status
+            return status, use_acceleration_ticket
         else:
             ret = to_manufacture_store(self)
             if ret.startswith("create_phase"):
                 solve_unfinished_create(self, ret)
+    return None, use_acceleration_ticket
+
+
+def dismiss_insufficient_ticket_notice(self):
+    """Close the shortage popup (and any underlying confirm dialog) back to the crafting list."""
+    img_possibles = {
+        "create_insufficient-acceleration-ticket-notice": (640, 506),
+        "create_complete-instantly": (514, 516),
+    }
+    picture.co_detect(self, None, None, "create_crafting-list", img_possibles, True)
 
 
 def collect(self, status, use_acceleration_ticket):
@@ -310,16 +324,28 @@ def collect(self, status, use_acceleration_ticket):
         img_possibles = {"create_crafting-list": (1126, 617)}
         img_ends = [
             "create_complete-instantly",
-            "create_collect-all-rewards-grey"
+            "create_insufficient-acceleration-ticket-notice",
+            "create_collect-all-rewards-grey",
         ]
         ret = picture.co_detect(self, None, None, img_ends, img_possibles, True)
         if ret == "create_collect-all-rewards-grey":
             self.logger.info("Reward All Collected.")
-            return
+            return "unfinished" not in check_crafting_list_status(self)
+        if ret == "create_insufficient-acceleration-ticket-notice":
+            self.logger.warning("Insufficient acceleration tickets. Wait for crafting to finish normally.")
+            dismiss_insufficient_ticket_notice(self)
+            return False
         img_possibles = {"create_complete-instantly": (766, 516)}
-        img_ends = "create_crafting-list"
-        picture.co_detect(self, None, None, img_ends, img_possibles, True)
-    return
+        img_ends = [
+            "create_insufficient-acceleration-ticket-notice",
+            "create_crafting-list",
+        ]
+        ret = picture.co_detect(self, None, None, img_ends, img_possibles, True)
+        if ret == "create_insufficient-acceleration-ticket-notice":
+            self.logger.warning("Insufficient acceleration tickets. Wait for crafting to finish normally.")
+            dismiss_insufficient_ticket_notice(self)
+            return False
+    return use_acceleration_ticket
 
 
 def check_create_availability(self):
@@ -490,13 +516,10 @@ def get_next_execute_time(self, status):
                 log_info=f"Item {i + 1} Left Time",
                 candidates="0123456789:"
             )
-            if res.count(":") != 2:
+            if not res or not re.fullmatch(r"\d+:[0-5]?\d:[0-5]?\d", res):
                 continue
-            res = res.split(":")
-            for j in range(0, len(res)):
-                if res[j][0] == "0":
-                    res[j] = res[j][1:]
-            time_deltas.append(int(res[0]) * 3600 + int(res[1]) * 60 + int(res[2]))
+            hours, minutes, seconds = map(int, res.split(":"))
+            time_deltas.append(hours * 3600 + minutes * 60 + seconds)
     if time_deltas:
         self.next_time = min(time_deltas)
 
@@ -805,6 +828,8 @@ class CreateItemCheckState:
 
 
 def swipe_item_list_get_y_diff(self, item_lines_y):
+    if not item_lines_y:
+        return 0
     max_y = item_lines_y[len(item_lines_y) - 1][0]
     y1 = max_y + 43
     y2 = max_y + 109
@@ -812,10 +837,24 @@ def swipe_item_list_get_y_diff(self, item_lines_y):
         y1 = max_y - 53
         y2 = max_y
     area = (713, y1, 1247, y2)
-    tar_img = image.screenshot_cut(self, area)
-    self.swipe(690, 511, 690, 348, duration=0.05, post_sleep_time=1)
+    list_area = (713, 145, 1247, 535)
+    before_list = image.screenshot_cut(self, list_area).copy()
+    tar_img = image.screenshot_cut(self, area).copy()
+    self.swipe(690, 511, 690, 348, duration=0.5, post_sleep_time=1)
     self.update_screenshot_array()
-    position = image.search_image_in_area(self, tar_img, area=(713 - 10, 122, 1247 + 10, 482), threshold=0.8)
+    # Keep the search bottom below y2 so a no-movement swipe matches in place (dy=0) instead of failing.
+    search_area = (713 - 10, 122, 1247 + 10, min(720, max(540, y2 + 15)))
+    position = image.search_image_in_area(self, tar_img, area=search_area, threshold=0.8)
+    if position is False:
+        after_list = image.screenshot_cut(self, list_area)
+        list_diff = color.calcTotalRGBMeanABSDiff(before_list, after_list)
+        self.logger.warning(
+            f"Create material list swipe match failed (area={area}, list_diff={list_diff:.2f})."
+        )
+        if list_diff < 2.0:
+            return 0
+        # Template scrolled past the top edge; reset last_check_y so newly visible rows are scanned.
+        return max_y
     return area[1] - position[1]
 
 
@@ -829,6 +868,7 @@ def item_recognize(self, check_state):
     temp = 0
     log_name_list = []
     log_quantity_list = []
+    quantity_updated = False
     threshold = 0.8
     for i in range(0, len(item_lines_y)):
         if item_lines_y[i][0] - check_state.last_check_y <= 10:
@@ -883,10 +923,10 @@ def item_recognize(self, check_state):
                     continue
             items[temp + j]["holding_quantity"] = holding_quantity
             self.config.create_item_holding_quantity[name] = holding_quantity
+            quantity_updated = True
             log_name_list.append(name)
             log_quantity_list.append(holding_quantity)
             item_invisible = check_state.pop_checked_item(items[temp + j])
-            self.config_set.save()
             if len(item_invisible) > 0:  # game will hide item you don't have
                 self.logger.info("Item : [ " + str(item_invisible) + " ] invisible.")
                 self.logger.info("Set holding quantity to 0.")
@@ -894,6 +934,8 @@ def item_recognize(self, check_state):
                     self.config.create_item_holding_quantity[invisible_item_name] = 0
         check_state.last_check_y = y
         temp += item_lines_y[i][1]
+    if quantity_updated:
+        self.config_set.set("create_item_holding_quantity", dict(self.config.create_item_holding_quantity))
     if len(log_name_list) > 0:
         log_detect_information(self, log_name_list, "Detected Item name : ")
         log_detect_information(self, log_quantity_list, "Holding Quantity : ")

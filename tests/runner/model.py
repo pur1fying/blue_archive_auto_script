@@ -52,9 +52,16 @@ def load_plan(data, root, tasks):
         if not isinstance(selected, list) or not selected or any(not isinstance(t, str) or t not in tasks for t in selected):
             raise ValueError(f"{config_id}: Task list is empty or contains an unknown task")
         timeout = entry.get("timeout_seconds", data.get("task_timeout_seconds", 1800))
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError("Task timeout must be a positive finite number of seconds")
-        jobs.append(Job(config_id, tuple(selected), float(timeout)))
+        invalid_timeout = "Task timeout must be a positive finite number of seconds"
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError(invalid_timeout)
+        try:
+            timeout = float(timeout)
+        except OverflowError as exc:
+            raise ValueError(invalid_timeout) from exc
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(invalid_timeout)
+        jobs.append(Job(config_id, tuple(selected), timeout))
     return jobs
 
 
@@ -64,4 +71,8 @@ def plan_data(jobs):
 
 
 def read_config(root, config_id):
-    return json.loads((root / "config" / safe_id(config_id) / "config.json").read_text(encoding="utf-8-sig"))
+    path = root / "config" / safe_id(config_id) / "config.json"
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{config_id}: config.json must contain a JSON object")
+    return data

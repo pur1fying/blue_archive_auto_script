@@ -23,6 +23,9 @@ def judge_use_invitation_ticket(self, cafe_no=1):
     invitation_ticket_cool_time = 0
     if not flag:
         invitation_ticket_cool_time = get_invitation_ticket_next_time(self)
+        if invitation_ticket_cool_time is None:
+            self.logger.warning("Failed to get invitation ticket cooldown time.")
+            return False
     invitation_ticket_next_usable_time = current_time + timedelta(seconds=invitation_ticket_cool_time)
     expected_hour = (20 if cafe_no == 1 else 8) - (self.server == 'Global' or self.server == 'JP')
     nearest_time = get_nearest_hour(expected_hour)

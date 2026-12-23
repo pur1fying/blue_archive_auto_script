@@ -236,7 +236,8 @@ def collect_jjc(baas, settings):
         if before < price:
             return receipt(total, 'jjc_coin_balance', skipped=total == 0)
         check(baas)
-        buy(baas, np.array(goods), shop_type='tactical_challenge_shop')
+        require(buy(baas, goods, shop_type='tactical_challenge_shop'),
+                'SOURCE_NOT_VERIFIED', 'The tactical shop selection could not be verified.')
         state = get_purchase_state(baas)
         if state == 'shop_purchase-available':
             picture.co_detect(baas, None, None, 'shop_purchase-notice1', {'shop_menu': (1163, 659)}, True)

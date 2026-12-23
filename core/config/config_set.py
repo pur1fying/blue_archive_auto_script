@@ -1,12 +1,17 @@
 import json
 import os
 import re
+import sys
 from core.config.generated_user_config import Config
 from core.config.generated_static_config import StaticConfig
 from core.config.json_file import write_json_atomic
-from gui.util.customized_ui import BoundComponent
-from gui.util.translator import baasTranslator as bt
 from dataclasses import asdict
+
+
+def _loaded_gui_translator():
+    """Return the legacy GUI translator only if the desktop UI already loaded it."""
+    module = sys.modules.get("gui.util.translator")
+    return getattr(module, "baasTranslator", None) if module is not None else None
 
 
 class ConfigSet:
@@ -40,9 +45,13 @@ class ConfigSet:
             data = json.load(f)
             ConfigSet.static_config = StaticConfig(**data)
 
-    def _init_config(self):
+    def read_snapshot(self) -> Config:
+        """Read related profile fields from one file version without replacing the active config."""
         with open(os.path.join(self.config_dir, "config.json"), 'r', encoding='utf-8') as f:
-            self.config = Config(**json.load(f))
+            return Config(**json.load(f))
+
+    def _init_config(self):
+        self.config = self.read_snapshot()
         self.server_mode = self.get_server_mode(self.config.server)
 
     @staticmethod
@@ -57,7 +66,10 @@ class ConfigSet:
     def get(self, key, default=None):
         self._init_config()
         value = getattr(self.config, key, default)
-        return bt.tr('ConfigTranslation', value)
+        translator = _loaded_gui_translator()
+        if translator is not None:
+            return translator.tr('ConfigTranslation', value)
+        return value
 
     def has(self, key):
         self._init_config()
@@ -65,7 +77,9 @@ class ConfigSet:
 
     def set(self, key, value):
         self._init_config()
-        value = bt.undo(value)
+        translator = _loaded_gui_translator()
+        if translator is not None:
+            value = translator.undo(value)
         setattr(self.config, key, value)
         self.save()
         self.dynamic_update(key)
@@ -114,6 +128,8 @@ class ConfigSet:
         :param attribute: Attribute to inject (default is setText)
         :return: BoundComponent, which can be ignored
         """
+        from gui.util.customized_ui import BoundComponent
+
         bounded = BoundComponent(component, string_rule, self, attribute)
         self.inject_config_list.extend(re.findall(r'{(.*?)}', string_rule))
         self.inject_comp_list.append(bounded)

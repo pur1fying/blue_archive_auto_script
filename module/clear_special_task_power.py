@@ -67,7 +67,7 @@ def to_commissions(self, num, skip_first_screenshot=False):
         "rewarded_task_help": (1014, 135),
         "special_task_task-info": (1129, 141),
     }
-    rgb_possibles = {"main_page": (1198, 580)}
+    rgb_possibles = {"main_page": picture.MAIN_PAGE_BUS_BUTTON[self.server]}
     img_possibles.update(picture.GAME_ONE_TIME_POP_UPS[self.server])
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot)
 
