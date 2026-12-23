@@ -18,12 +18,86 @@ from core.matcher import (
     HsvRarityClassifier,
     IconCatalog,
     TwoStageZnccMatcher,
+    assemble_team,
     is_dimmed_student_card,
     read_candidate_grid,
 )
-from core.matcher.formation_planner import compute_squad_diff, resolve_formation_spec
+from core.matcher.formation_matcher import (
+    BottomBarState,
+    FormationSlotState,
+    ScrollbarState,
+    StartSkillTrayState,
+    is_start_skill_tray_matching,
+)
+from core.matcher.formation_ops import (
+    SCAN_STOP_CONFIRMED_EOF,
+    SCAN_STOP_STALLED,
+    SCAN_STOP_UNCERTAIN_THUMB,
+    classify_scan_eof,
+)
+from core.matcher.formation_planner import (
+    _BorrowBudget,
+    _build_verified_pin_map,
+    _row_matches_target_strict,
+    _verify_borrow_hole,
+    can_fuse_adjacent_badge,
+    check_borrow_budget,
+    compute_squad_diff,
+    is_card_identity_confident,
+    is_tab_strictly_satisfied,
+    plan_page_selections,
+    resolve_formation_spec,
+    select_safe_placeholder,
+    should_clear_whole_team,
+    verify_final_bottom_bar,
+)
 from core.matcher.mask_standards import build_static_masks, load_mask_png
 from core.matcher.scroll_locator import estimate_x_shift, locate_scrollable_slots
+
+
+def _slot(
+    slot_id: str,
+    uid: str | None = None,
+    *,
+    squad_type: str = "Main",
+    occupied: bool | None = None,
+    status: str | None = None,
+    is_assistant: bool = False,
+    is_selected: bool = False,
+    is_dimmed: bool = False,
+    dimmed_uncertain: bool = False,
+    has_other_squad_badge: bool = False,
+    has_duplicate_banner: bool = False,
+    badge_visible: bool = True,
+    locator_confident: bool = True,
+    is_clipped: bool = False,
+    mask_coverage: float = 1.0,
+    score1: float = 0.0,
+    margin: float = 0.0,
+    col_index: int | None = None,
+    is_preset_or_guest: bool = False,
+) -> FormationSlotState:
+    occ = (uid is not None) if occupied is None else occupied
+    st = status or ("EMPTY" if not occ else ("UNKNOWN" if uid is None else "MATCH"))
+    return FormationSlotState(
+        slot_id=slot_id, bbox=(0, 0, 10, 10), center=(0, 0), squad_type=squad_type,
+        student_uid=uid, canonical_uid=uid, status=st, score1=score1, margin=margin,
+        is_selected=is_selected, is_dimmed=is_dimmed, dimmed_uncertain=dimmed_uncertain,
+        has_other_squad_badge=has_other_squad_badge, has_duplicate_banner=has_duplicate_banner,
+        badge_visible=badge_visible, locator_confident=locator_confident, is_clipped=is_clipped,
+        mask_coverage=mask_coverage, is_assistant=is_assistant, col_index=col_index,
+        is_preset_or_guest=is_preset_or_guest, occupied=occ, click_center=(0, 0),
+    )
+
+
+def _bb(strikers: list[FormationSlotState], specials: list[FormationSlotState]) -> BottomBarState:
+    return BottomBarState(mode="qf", strikers=strikers, specials=specials)
+
+
+def _err_code(fn, *args, **kwargs) -> str:
+    with pytest.raises(FormationError) as exc:
+        fn(*args, **kwargs)
+    return exc.value.code
 
 
 def test_static_mask_dimensions_and_counts():
@@ -195,56 +269,250 @@ def test_hsv_rarity_classifier_and_multipage_x_shift_guard():
 
 def test_formation_spec_validation_and_diff():
     cat = IconCatalog()
-    aru = cat.resolve_student("Aru")
-    iori = cat.resolve_student("Iori")
-    mika = cat.resolve_student("Mika")
-    hibiki = cat.resolve_student("Hibiki")
-    ako = cat.resolve_student("Ako")
+    aru, iori, mika, hibiki, ako = (cat.resolve_student(n) for n in ("Aru", "Iori", "Mika", "Hibiki", "Ako"))
     assert all((aru, iori, mika, hibiki, ako))
 
-    # Wrong squad type rejected.
-    with pytest.raises(FormationError) as exc:
-        resolve_formation_spec(FormationSpec(strikers=[ako], specials=[]), cat)
-    assert exc.value.code == "WRONG_SQUAD_TYPE"
-
-    # Conflicting dual forms rejected.
-    with pytest.raises(FormationError) as exc:
-        resolve_formation_spec(FormationSpec(strikers=["student:10098", "student:10099"], specials=[]), cat)
-    assert exc.value.code == "DUPLICATE_STUDENT"
-
-    # Start skill outside team rejected.
-    with pytest.raises(FormationError) as exc:
-        resolve_formation_spec(FormationSpec(strikers=[aru], specials=[ako], start_skills=[hibiki]), cat)
-    assert exc.value.code == "START_SKILL_NOT_IN_TEAM"
-
-    # Too many strikers rejected.
-    with pytest.raises(FormationError) as exc:
-        resolve_formation_spec(FormationSpec(strikers=[aru, iori, mika, "student:10098", "student:10002"], specials=[]), cat)
-    assert exc.value.code == "TOO_MANY_STRIKERS"
-
-    # Valid spec with dual-form start skill and exact-set diff.
-    res = resolve_formation_spec(
-        FormationSpec(
-            strikers=[aru, "student:10099"],
-            specials=[ako, hibiki],
-            start_skills=["Hoshino (Armed)", ako],
+    bad_specs = [
+        (FormationSpec(strikers=[aru], specials=[], mode="invalid"), "INVALID_SPEC"),  # type: ignore[arg-type]
+        (FormationSpec(strikers="Aru", specials=[]), "INVALID_SPEC"),  # type: ignore[arg-type]
+        (FormationSpec(strikers=[ako], specials=[]), "WRONG_SQUAD_TYPE"),
+        (FormationSpec(strikers=["student:10098", "student:10099"], specials=[]), "DUPLICATE_STUDENT"),
+        (FormationSpec(strikers=[aru], specials=[ako], start_skills=[hibiki]), "START_SKILL_NOT_IN_TEAM"),
+        (FormationSpec(strikers=[aru], specials=[ako], start_skills=[aru, ako, aru]), "INVALID_SPEC"),
+        (
+            FormationSpec(
+                mode="frr",
+                strikers=[aru, iori, mika, "student:10098"],
+                specials=[ako, hibiki],
+                start_skills=[aru, iori, mika, "student:10098", ako, hibiki],
+            ),
+            "INVALID_SPEC",
         ),
+        (
+            FormationSpec(
+                strikers=["student:10098", aru],
+                specials=[ako],
+                start_skills=["student:10098", "student:10099"],
+            ),
+            "DUPLICATE_START_SKILL",
+        ),
+        (FormationSpec(strikers=[aru, iori, mika, "student:10098", "student:10002"], specials=[]), "TOO_MANY_STRIKERS"),
+    ]
+    for spec, code in bad_specs:
+        assert _err_code(resolve_formation_spec, spec, cat) == code
+
+    for bad_pages in (0, -3, True):
+        spec = FormationSpec(strikers=[aru], specials=[ako])
+        assert _err_code(assemble_team, None, spec, max_pages_per_tab=bad_pages) == "INVALID_SPEC"
+
+    default_spec = FormationSpec(strikers=[aru], specials=[ako, hibiki])
+    assert default_spec.strict_special_order is True
+    assert resolve_formation_spec(default_spec, cat).strict_special_order is True
+    unord_spec = FormationSpec(strikers=[aru], specials=[ako, hibiki], strict_special_order=False)
+    assert resolve_formation_spec(unord_spec, cat).strict_special_order is False
+
+    res = resolve_formation_spec(
+        FormationSpec(strikers=[aru, "student:10099"], specials=[ako, hibiki], start_skills=["Hoshino (Armed)", ako]),
         cat,
     )
-    assert res.strikers == (aru, "student:10099")
-    assert len(res.start_skills) == 2
+    assert res.strikers == (aru, "student:10099") and len(res.start_skills) == 2
 
-    # Diff checks: strict order vs unordered.
     d_same = compute_squad_diff([aru, "student:10098", None, None], [aru, "student:10099"], cat, strict_order=True)
-    assert d_same.remove_indices == ()
-    assert d_same.missing_uids == ()
-    assert d_same.needs_reorder is False
+    assert (d_same.remove_indices, d_same.missing_uids, d_same.needs_reorder) == ((), (), False)
+    assert compute_squad_diff(["student:10098", aru, None, None], [aru, "student:10099"], cat, strict_order=True).needs_reorder is True
+    d_dist = compute_squad_diff(["student:10143", aru, None, None], ["student:10144", aru], cat, strict_order=True)
+    assert (d_dist.remove_indices, d_dist.missing_uids) == ((0,), ("student:10144",))
+    assert compute_squad_diff([hibiki, ako], [ako, hibiki], cat, strict_order=False).needs_reorder is False
 
-    d_swap = compute_squad_diff(["student:10098", aru, None, None], [aru, "student:10099"], cat, strict_order=True)
-    assert d_swap.needs_reorder is True
 
-    d_spc_unord = compute_squad_diff([hibiki, ako], [ako, hibiki], cat, strict_order=False)
-    assert d_spc_unord.needs_reorder is False
+def test_clean_slate_option_a_and_final_verification():
+    cat = IconCatalog()
+    aru, iori, hibiki, ako = (cat.resolve_student(n) for n in ("Aru", "Iori", "Hibiki", "Ako"))
+    assert all((aru, iori, hibiki, ako))
+    spc_ok = [_slot("B0", ako, squad_type="Support"), _slot("B1", hibiki, squad_type="Support")]
+    spc_swap = [_slot("B0", hibiki, squad_type="Support"), _slot("B1", ako, squad_type="Support")]
+    spc_one = [_slot("B0", ako, squad_type="Support"), _slot("B1", squad_type="Support")]
+
+    assert is_tab_strictly_satisfied([_slot("F0", aru), _slot("F1", iori), _slot("F2"), _slot("F3")], (aru, iori), cat, strict_order=True) is True
+    assert is_tab_strictly_satisfied([_slot("F0", aru), _slot("F1", None, occupied=True, status="UNKNOWN")], (aru, iori), cat, strict_order=True) is False
+    assert is_tab_strictly_satisfied([_slot("F0", aru), _slot("F1", iori, is_assistant=True)], (aru, iori), cat, strict_order=True) is False
+    assert is_tab_strictly_satisfied([_slot("F0", "student:10143"), _slot("F1", aru)], ("student:10144", aru), cat, strict_order=True) is False
+    assert is_tab_strictly_satisfied(
+        [_slot("F0", "student:10099", is_assistant=True), _slot("F1", aru)],
+        ("student:10099", aru), cat, strict_order=True, expected_borrow_uid="student:10099",
+    ) is False
+    assert is_tab_strictly_satisfied(spc_swap, (ako, hibiki), cat, strict_order=False) is True
+    assert is_tab_strictly_satisfied(spc_swap, (ako, hibiki), cat, strict_order=True) is False
+    assert is_tab_strictly_satisfied([_slot("B0", squad_type="Support"), _slot("B1", ako, squad_type="Support")], (ako,), cat, strict_order=False) is False
+
+    r_ord = resolve_formation_spec(FormationSpec(strikers=[aru, iori], specials=[ako, hibiki]), cat)
+    r_unord = resolve_formation_spec(FormationSpec(strikers=[aru, iori], specials=[ako, hibiki], strict_special_order=False), cat)
+    str_ok = [_slot("F0", aru), _slot("F1", iori), _slot("F2"), _slot("F3")]
+    bb_exact, bb_swap = _bb(str_ok, spc_ok), _bb(str_ok, spc_swap)
+    assert should_clear_whole_team(bb_exact, r_ord, cat) is False
+    assert should_clear_whole_team(bb_swap, r_ord, cat) is True
+    assert should_clear_whole_team(bb_swap, r_unord, cat) is False
+
+    r_plain = resolve_formation_spec(FormationSpec(strikers=[aru], specials=[ako]), cat)
+    bb_unk = _bb([_slot("F0", aru), _slot("F1", None, occupied=True, status="UNKNOWN"), _slot("F2"), _slot("F3")], spc_one)
+    assert _err_code(verify_final_bottom_bar, bb_unk, r_plain, cat) == "UNRESOLVED_SLOT"
+
+    r_fb = resolve_formation_spec(FormationSpec(strikers=[aru], specials=[ako], borrow_if_unavailable=True), cat)
+    bb_fb = _bb([_slot("F0", aru, is_assistant=True), _slot("F1"), _slot("F2"), _slot("F3")], spc_one)
+    for bad_consumed in (None, (aru, "SPECIAL"), (iori, "STRIKER")):
+        assert _err_code(verify_final_bottom_bar, bb_fb, r_fb, cat, consumed_borrow=bad_consumed) == "FINAL_VERIFY_FAILED"
+    assert verify_final_bottom_bar(bb_fb, r_fb, cat, consumed_borrow=(aru, "STRIKER")) == (aru, "F0")
+
+    bb_no_a = _bb([_slot("F0", aru), _slot("F1"), _slot("F2"), _slot("F3")], spc_one)
+    assert _err_code(verify_final_bottom_bar, bb_no_a, r_fb, cat, consumed_borrow=(aru, "STRIKER")) == "FINAL_VERIFY_FAILED"
+    assert verify_final_bottom_bar(bb_no_a, r_fb, cat, consumed_borrow=None) == (None, None)
+    assert _err_code(verify_final_bottom_bar, bb_swap, r_ord, cat) == "FINAL_VERIFY_FAILED"
+    assert verify_final_bottom_bar(bb_swap, r_unord, cat) == (None, None)
+
+    r_ident = resolve_formation_spec(FormationSpec(strikers=["student:10099", aru], specials=[ako], borrow="student:10099"), cat)
+    bb_ident = _bb([_slot("F0", "student:10099", is_assistant=True), _slot("F1", aru), _slot("F2"), _slot("F3")], spc_one)
+    assert _err_code(verify_final_bottom_bar, bb_ident, r_ident, cat) == "UNVERIFIABLE_BORROW_FORM"
+
+
+def test_formation_borrow_validation_reservation_and_assistant_diff():
+    cat = IconCatalog()
+    aru, iori, mika, hibiki, ako = (cat.resolve_student(n) for n in ("Aru", "Iori", "Mika", "Hibiki", "Ako"))
+    assert all((aru, iori, mika, hibiki, ako))
+
+    assert _err_code(resolve_formation_spec, FormationSpec(strikers=[aru, iori], specials=[ako], borrow=mika), cat) == "BORROW_NOT_IN_TEAM"
+    assert _err_code(
+        resolve_formation_spec,
+        FormationSpec(strikers=[aru, "student:10098"], specials=[ako], borrow="student:10099"), cat,
+    ) == "BORROW_DUAL_FORM_MISMATCH"
+
+    d_rep = compute_squad_diff(
+        [aru, iori, None, None], [aru, iori], cat,
+        strict_order=True, current_is_assistant=[False, False, False, False], borrow_uid=iori,
+    )
+    assert (d_rep.remove_indices, d_rep.missing_uids, d_rep.needs_reorder) == ((1,), (iori,), True)
+    d_stale = compute_squad_diff(
+        [aru, iori, None, None], [aru, iori], cat,
+        strict_order=True, current_is_assistant=[False, True, False, False],
+    )
+    assert (d_stale.remove_indices, d_stale.missing_uids) == ((1,), (iori,))
+    d_ident = compute_squad_diff(
+        ["student:10099", aru, None, None], ["student:10099", aru], cat,
+        strict_order=True, current_is_assistant=[True, False, False, False], borrow_uid="student:10099",
+    )
+    d_dist = compute_squad_diff(
+        ["student:10143", aru, None, None], ["student:10144", aru], cat,
+        strict_order=True, current_is_assistant=[True, False, False, False], borrow_uid="student:10144",
+    )
+    assert d_ident.remove_indices == (0,) and d_dist.remove_indices == (0,)
+
+    budget_res = _BorrowBudget(
+        explicit_uid=ako, explicit_base_key=cat.dual_form_base_key(ako), explicit_tab="SPECIAL"
+    )
+    assert _err_code(check_borrow_budget, budget_res, "STRIKER", None, [aru]) == "EXPLICIT_BORROW_RESERVED"
+    assert check_borrow_budget(budget_res, "SPECIAL", ako, []) == ako
+
+    budget_fb = _BorrowBudget()
+    assert check_borrow_budget(budget_fb, "STRIKER", None, [aru]) == aru
+    budget_fb.mark_consumed(aru, "STRIKER")
+    assert _err_code(check_borrow_budget, budget_fb, "SPECIAL", None, [hibiki]) == "BORROW_LIMIT_EXCEEDED"
+
+    with pytest.raises(ValueError):
+        compute_squad_diff([aru, None], [aru], cat, strict_order=True, current_is_assistant=[False])
+
+
+def test_target_order_selection_overlap_fusion_and_placeholders():
+    cat = IconCatalog()
+    aru, iori, mika, shiroko = (cat.resolve_student(n) for n in ("Aru", "Iori", "Mika", "Shiroko"))
+    assert all((aru, iori, mika, shiroko))
+    aru_bk = cat.dual_form_base_key(aru)
+    rem = {cat.dual_form_base_key(u): u for u in (mika, aru, iori)}
+    order = {cat.dual_form_base_key(u): idx for idx, u in enumerate((mika, aru, iori))}
+
+    cards = [
+        _slot("C0", aru, is_clipped=True, mask_coverage=0.80, score1=0.95, margin=0.30),
+        _slot("C1", iori), _slot("C2", aru), _slot("C3", mika),
+    ]
+    picked = plan_page_selections(cards, rem, order, cat, allow_reassign=False, at_confirmed_eof=False)
+    assert [u for _, u, _ in picked] == [mika, aru, iori] and picked[1][2].slot_id == "C2"
+
+    guarded = [
+        _slot("G0", aru, badge_visible=False),
+        _slot("G1", iori, dimmed_uncertain=True),
+        _slot("G2", mika, has_duplicate_banner=True),
+    ]
+    assert plan_page_selections(guarded, dict(rem), order, cat, allow_reassign=False, at_confirmed_eof=True) == []
+
+    weak_clipped = [
+        _slot("CL0", aru, is_clipped=True, mask_coverage=0.45, score1=0.95, margin=0.40, is_selected=True),
+        _slot("CL_S", iori, is_clipped=True, mask_coverage=0.80, score1=0.84, margin=0.30, is_selected=True),
+        _slot("CL_M", mika, is_clipped=True, mask_coverage=0.80, score1=0.92, margin=0.09, is_selected=True),
+    ]
+    assert all(not is_card_identity_confident(c) for c in weak_clipped)
+    assert plan_page_selections(weak_clipped, dict(rem), order, cat, allow_reassign=True, at_confirmed_eof=True) == []
+    assert _build_verified_pin_map(weak_clipped, cat) == {}
+
+    top_clip = _slot("CL1", aru, is_clipped=True, mask_coverage=0.65, score1=0.85, margin=0.10, badge_visible=False)
+    assert is_card_identity_confident(top_clip) is True
+    assert plan_page_selections([top_clip], {aru_bk: aru}, {aru_bk: 0}, cat, allow_reassign=False, at_confirmed_eof=False) == []
+    re_pick = plan_page_selections([top_clip], {aru_bk: aru}, {aru_bk: 0}, cat, allow_reassign=True, at_confirmed_eof=False)
+    assert [c.slot_id for _, _, c in re_pick] == ["CL1"]
+
+    safe_pages = {(aru_bk, 2): 4}
+    overlap = _slot("P5", aru, is_clipped=True, mask_coverage=1.0, score1=0.95, margin=0.35, badge_visible=False, col_index=2)
+    assert can_fuse_adjacent_badge(overlap, 5, safe_pages, cat) is True
+    assert can_fuse_adjacent_badge(overlap, 6, safe_pages, cat) is False
+    fused = plan_page_selections(
+        [overlap], {aru_bk: aru}, {aru_bk: 0}, cat,
+        allow_reassign=False, at_confirmed_eof=False, page_idx=5, safe_badge_pages=safe_pages,
+    )
+    assert [c.slot_id for _, _, c in fused] == ["P5"]
+    assert plan_page_selections(
+        [overlap], {aru_bk: aru}, {aru_bk: 0}, cat,
+        allow_reassign=False, at_confirmed_eof=False, page_idx=5, safe_badge_pages={},
+    ) == []
+
+    guest = _slot("GUEST", aru, is_preset_or_guest=True)
+    ord_clip = _slot("ORD", aru, is_clipped=True, mask_coverage=0.80, score1=0.96, margin=0.40)
+    ord_pick = plan_page_selections([guest, ord_clip], {aru_bk: aru}, {aru_bk: 0}, cat, allow_reassign=False, at_confirmed_eof=False)
+    assert [c.slot_id for _, _, c in ord_pick] == ["ORD"]
+
+    bad_ph = [
+        _slot("P0", shiroko, has_other_squad_badge=True),
+        _slot("P1", shiroko, is_clipped=True),
+        _slot("P2", shiroko, badge_visible=False),
+        _slot("P3", shiroko, is_selected=True),
+    ]
+    assert select_safe_placeholder(bad_ph, {aru_bk}, cat, allow_reassign=True) is None
+    good_ph = _slot("P4", shiroko)
+    assert select_safe_placeholder([*bad_ph, good_ph], {aru_bk}, cat, allow_reassign=True) is good_ph
+
+
+def test_pure_scan_eof_and_tray_matching_invariants():
+    sb_no = ScrollbarState(False, 0, 100, None, None, True, True, 0.0)
+    sb_bot = ScrollbarState(True, 0, 100, 70, 100, False, True, 1.0)
+    sb_unc = ScrollbarState(True, 0, 100, 20, 50, False, False, 0.3, uncertain=True)
+    assert classify_scan_eof(True, sb_no, modal_valid=True) == (SCAN_STOP_UNCERTAIN_THUMB, False)
+    assert classify_scan_eof(False, sb_no, modal_valid=True) == (SCAN_STOP_CONFIRMED_EOF, True)
+    assert classify_scan_eof(False, sb_no, modal_valid=False) == (SCAN_STOP_STALLED, False)
+    assert classify_scan_eof(True, sb_unc, modal_valid=True) == (SCAN_STOP_UNCERTAIN_THUMB, False)
+    assert classify_scan_eof(True, sb_bot, modal_valid=True) == (SCAN_STOP_CONFIRMED_EOF, True)
+
+    t3 = StartSkillTrayState(3, ["F0", "F1", "F2"], [None] * 3, True, [0.99] * 3)
+    t5 = StartSkillTrayState(5, ["F0", "F2", "F3", "F1", "B0"], [None] * 5, True, [0.99] * 5)
+    t_part = StartSkillTrayState(5, ["F0", "F1", "F2", None, None], [None] * 5, True, [0.99] * 5)
+    t_perm = StartSkillTrayState(5, ["F3", "F0", "F2", "B0", "F1"], [None] * 5, True, [0.99] * 5)
+    t_unconf = StartSkillTrayState(5, ["F0", "F2", "F3", "F1", "B0"], [None] * 5, False, [0.4] * 5)
+    assert is_start_skill_tray_matching(t3, ["F0", "F1", "F2"]) is True
+    assert is_start_skill_tray_matching(t5, ["F0", "F2", "F3", "F1", "B0"]) is True
+    assert is_start_skill_tray_matching(t_part, ["F0", "F1", "F2"]) is True
+    assert is_start_skill_tray_matching(t_part, ["F0", "F1"]) is False
+    assert is_start_skill_tray_matching(t_perm, ["F0", "F2", "F3", "F1", "B0"]) is False
+    assert is_start_skill_tray_matching(t_unconf, ["F0", "F2", "F3", "F1", "B0"]) is False
+    for bad_cap in (None, 1, 2, 4):
+        ids = [f"F{i}" for i in range(bad_cap or 3)]
+        assert is_start_skill_tray_matching(
+            StartSkillTrayState(bad_cap, ids, [None] * len(ids), True, [0.99] * len(ids)), ids
+        ) is False
 
 
 def test_batch_matches_single_slot_and_wall_hit_expansion_to_6px():
@@ -370,3 +638,23 @@ def test_asset_manifest_and_profiles_integrity():
     # Verify read_candidate_grid skips dimmed duplicate cards by default.
     sig = inspect.signature(read_candidate_grid)
     assert sig.parameters["skip_dimmed"].default is True
+
+
+def test_distinct_portrait_dual_form_intermediate_vs_final_invariants():
+    cat = IconCatalog()
+    aru, ako = cat.resolve_student("Aru"), cat.resolve_student("Ako")
+    assert aru and ako
+
+    own_sibling = [_slot("F0", "student:10144"), _slot("F1", aru), _slot("F2"), _slot("F3")]
+    hole_sibling = [_slot("F0", "student:10144"), _slot("F1"), _slot("F2", aru), _slot("F3")]
+    assert _row_matches_target_strict(own_sibling, ("student:10143", aru), cat) is True
+    assert _verify_borrow_hole(hole_sibling, ("student:10143", "student:10002", aru), 1, cat, tail_placed=True) is True
+
+    assist_sibling = [_slot("F0", "student:10144", is_assistant=True), _slot("F1", aru), _slot("F2"), _slot("F3")]
+    assist_hole = [_slot("F0", "student:10144", is_assistant=True), _slot("F1"), _slot("F2", aru), _slot("F3")]
+    assert _row_matches_target_strict(assist_sibling, ("student:10143", aru), cat, preserved_assistant_idx=0) is False
+    assert _verify_borrow_hole(assist_hole, ("student:10143", "student:10002", aru), 1, cat, tail_placed=True) is False
+
+    resolved = resolve_formation_spec(FormationSpec(strikers=["student:10143", aru], specials=[ako]), cat)
+    final_bb = _bb(own_sibling, [_slot("B0", ako, squad_type="Support"), _slot("B1", squad_type="Support")])
+    assert _err_code(verify_final_bottom_bar, final_bb, resolved, cat) == "FINAL_VERIFY_FAILED"
