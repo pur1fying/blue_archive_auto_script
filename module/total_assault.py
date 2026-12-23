@@ -3,14 +3,28 @@
 Set BAAS_TA_PRACTICE_ONLY=1 to run battles in practice mode (zero tickets spent, no climbing/sweeping).
 """
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import json
-import math
 import os
 import re
 
 from core import color, image, picture, position
-from module.main_story import set_acc, set_auto
+from core.season_schedule import (
+    ensure_aware_now,
+    is_last_season_day,
+    log_kv,
+    log_section,
+    parse_mdhm,
+    parse_season_period,
+    resolve_next_season_open_dt,
+    retry_ocr_parse,
+    retry_samples,
+    safe_dt,
+    schedule_next_wakeup,
+    server_tz,
+    update_config_state,
+)
+from module.main_story import set_acc_and_auto
 
 PRACTICE_ONLY = os.environ.get("BAAS_TA_PRACTICE_ONLY") == "1"
 
@@ -21,18 +35,20 @@ _LOCKED_BTN_RGB = (75, 130, 75, 130, 40, 95)
 _NEXT_SEASON_OPEN_HOUR = 15
 _RANK_REWARD_SETTLE_BUFFER = timedelta(minutes=5)
 _LAST_DAY_FALLBACK_OFFSET = timedelta(hours=20, minutes=5)
-_CROSS_YEAR_THRESHOLD = timedelta(days=7)
-_MAX_NEXT_SEASON_WAIT = timedelta(days=60)
-_SAME_DAY_RETRY_DELTA = timedelta(hours=1)
-_DEFAULT_TA_STATE = {"open": "", "start_time": -1, "end_time": -1, "rank_reward_claim_time": -1, "next_open_time": -1}
+_DEFAULT_TA_STATE = {
+    "open": "",
+    "start_time": -1,
+    "end_time": -1,
+    "rank_reward_claim_time": -1,
+    "next_open_time": -1,
+}
 _ASCII_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _WIN_ENDS = ("total_assault_battle-win-confirm", "normal_task_fight-confirm")
 _LOSE_ENDS = ("total_assault_battle-lost-confirm", "normal_task_fail-confirm")
+_BATTLE_END_IMGS = list(_WIN_ENDS + _LOSE_ENDS)
 
 # Base 1280x720 UI coordinates with per-server overrides.
 _BASE_UI = {
-    "tz_hours": None,
-    "bus_btn": (1195, 576),
     "ticket_region": (938, 108, 1010, 138),
     "search_area": (1000, 120, 1215, 600),
     "row_pitch": 134,
@@ -48,7 +64,6 @@ _BASE_UI = {
 _SERVER_UI = {
     "CN": {
         **_BASE_UI,
-        "tz_hours": 8,
         "enter_offset": (31, 16),
         "ocr_offset": (-454, -38, 115, 27),
         "ta_card": (893, 415),
@@ -62,8 +77,6 @@ _SERVER_UI = {
     },
     "JP": {
         **_BASE_UI,
-        "tz_hours": 9,
-        "bus_btn": (1200, 640),
         "enter_offset": (30, 16),
         "ocr_offset": (-456, -41, 130, 29),
         "ta_card": (879, 441),
@@ -78,9 +91,6 @@ _SERVER_UI = {
     },
     "Global": {
         **_BASE_UI,
-        # Global displays timestamps in local time, while daily reset is fixed at 19:00 UTC (04:00 UTC+9).
-        "reset_tz_hours": 9,
-        "bus_btn": (1200, 640),
         "enter_offset": (32, 16),
         "ocr_offset": (-458, -38, 118, 30),
         "ta_card": (910, 405),
@@ -121,7 +131,11 @@ def _get_ui(self) -> dict:
 
 
 def _has_template(self, name: str) -> bool:
-    return name in position.image_dic.get(getattr(self, "identifier", None), {})
+    return position.has_template(getattr(self, "identifier", None), name)
+
+
+def _fmt_mdhm(dt) -> str:
+    return dt.strftime("%m/%d %H:%M")
 
 
 def _get_difficulties(self) -> list:
@@ -152,104 +166,34 @@ def _is_yellow_button(self, x: int, y: int) -> bool:
     )
 
 
-def _retry_samples(self, attempts: int = 3):
-    for attempt in range(attempts):
-        if attempt > 0:
-            self.update_screenshot_array()
-        yield attempt
-
-
 def get_season_state(self) -> str:
     return "off_season" if image.compare_image(self, "total_assault_off-season") else "open"
 
 
-def get_tickets(self) -> tuple:
-    """Read (current, max) tickets via 3-sample OCR mode; allows cur > max (gifted tickets), or (-1, -1)."""
+def get_tickets(self, abort_hint: bool = False) -> tuple:
+    """Read (current, max) tickets via up to 3-sample OCR mode (stops early once 2 samples agree)."""
     if getattr(self, "ocr", None) is None:
         return (-1, -1)
     region = _SERVER_UI[_get_server(self)]["ticket_region"]
-    seen, last_text = [], ""
-    for _ in _retry_samples(self):
+    counts, last_text = Counter(), ""
+    for _ in retry_samples(self):
         last_text = self.ocr.get_region_res(self, region, "en-us", "Total Assault Tickets", "0123456789/", filter_score=0.2)
         m = re.search(r"([0-9]{1,2})\s*/\s*([0-9]{1,2})", last_text or "")
         if m:
             cur, total = int(m.group(1)), int(m.group(2))
             if 0 <= cur <= 30 and 1 <= total <= 10:
-                seen.append((cur, total))
-    if seen:
-        return Counter(seen).most_common(1)[0][0]
-    self.logger.warning(f"Failed to recognize Total Assault tickets from OCR [{last_text}]")
+                val = (cur, total)
+                counts[val] += 1
+                if counts[val] >= 2:
+                    return val
+    if counts:
+        return counts.most_common(1)[0][0]
+    suffix = " -> abort safely" if abort_hint else ""
+    log_kv(self, "Tickets", f"OCR failed (raw={last_text!r}){suffix}", level="warning")
     return (-1, -1)
 
 
 # --- Time parsing & cross-season scheduling ---
-
-def _ensure_aware_now(now=None) -> datetime:
-    if now is None:
-        return datetime.now().astimezone()
-    return now if now.tzinfo is not None else now.replace(tzinfo=datetime.now().astimezone().tzinfo)
-
-
-def _server_tz(server: str, local_tz=None):
-    hours = _SERVER_UI.get(server, {}).get("tz_hours")
-    return timezone(timedelta(hours=hours)) if hours is not None else (local_tz or datetime.now().astimezone().tzinfo)
-
-
-def _safe_dt(y: int, m: int, d: int, hh: int, mm: int, tz):
-    try:
-        return datetime(y, m, d, hh, mm, 0, tzinfo=tz)
-    except ValueError:
-        return None
-
-
-def _parse_mdhm(text: str):
-    m = re.search(r"(\d{1,2})\s*[/-]\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{2})", text or "")
-    if not m:
-        return None
-    parts = tuple(int(m.group(i)) for i in range(1, 5))
-    ok = 1 <= parts[0] <= 12 and 1 <= parts[1] <= 31 and 0 <= parts[2] <= 23 and 0 <= parts[3] <= 59
-    return (parts, m.end()) if ok else None
-
-
-def _parse_season_period(start_text: str, end_text: str, server: str, now=None):
-    """Parse menu start/end OCR text into local timezone-aware (start_dt, end_dt), handling year rollover."""
-    s_hit, e_hit = _parse_mdhm(start_text), _parse_mdhm(end_text)
-    if not s_hit or not e_hit:
-        return None
-    now_aware = _ensure_aware_now(now)
-    local_tz = now_aware.tzinfo
-    srv_tz = _server_tz(server, local_tz)
-    now_srv = now_aware.astimezone(srv_tz)
-    y = now_srv.year
-
-    s_dt = _safe_dt(y, *s_hit[0], srv_tz)
-    e_dt = _safe_dt(y, *e_hit[0], srv_tz)
-    if s_dt and e_dt and e_dt < s_dt:
-        # Pick the closer of (y-1..y) and (y..y+1) so pre-start cross-year dates (e.g. 12/28 for 12/29~01/05) do not shift back.
-        if (s_dt - now_srv) < (now_srv - e_dt):
-            e_dt = _safe_dt(y + 1, *e_hit[0], srv_tz)
-        else:
-            s_dt = _safe_dt(y - 1, *s_hit[0], srv_tz)
-    if not s_dt or not e_dt or e_dt <= s_dt:
-        return None
-    return (s_dt.astimezone(local_tz), e_dt.astimezone(local_tz))
-
-
-def detect_season_period(self):
-    """OCR season start/end timestamps from total_assault_menu (up to 3 attempts)."""
-    if getattr(self, "ocr", None) is None:
-        return None
-    server, last_s, last_e = _get_server(self), "", ""
-    for _ in _retry_samples(self):
-        last_s = self.ocr.get_region_res(self, (1120, 82, 1265, 114), "en-us", "Total Assault Season Start", "0123456789/:~- ", filter_score=0.2)
-        last_e = self.ocr.get_region_res(self, (1110, 110, 1265, 142), "en-us", "Total Assault Season End", "0123456789/:~- ", filter_score=0.2)
-        period = _parse_season_period(last_s, last_e, server)
-        if period is not None:
-            self.logger.info(f"Total Assault season period: {period[0].isoformat()} ~ {period[1].isoformat()} (raw={last_s!r} / {last_e!r})")
-            return period
-    self.logger.warning(f"Failed to recognize Total Assault season period from OCR [{last_s}] / [{last_e}]")
-    return None
-
 
 def _parse_rank_reward_window(text: str, server: str, now=None):
     """Parse rank-reward window text into (claim_start_dt, (next_month, next_day) | None).
@@ -257,15 +201,15 @@ def _parse_rank_reward_window(text: str, server: str, now=None):
     Strict 2-digit matching after the separator prevents trailing CJK glyphs misread as digits.
     """
     raw = text or ""
-    hit = _parse_mdhm(raw)
+    hit = parse_mdhm(raw)
     if not hit:
         return (None, None)
-    now_aware = _ensure_aware_now(now)
+    now_aware = ensure_aware_now(now)
     local_tz = now_aware.tzinfo
-    srv_tz = _server_tz(server, local_tz)
+    srv_tz = server_tz(server, local_tz)
     now_srv = now_aware.astimezone(srv_tz)
 
-    cands = [dt for y in (now_srv.year - 1, now_srv.year, now_srv.year + 1) for dt in (_safe_dt(y, *hit[0], srv_tz),) if dt]
+    cands = [dt for y in (now_srv.year - 1, now_srv.year, now_srv.year + 1) for dt in (safe_dt(y, *hit[0], tz=srv_tz),) if dt]
     if not cands:
         return (None, None)
     claim_start_dt = min(cands, key=lambda dt: abs((dt - now_srv).total_seconds())).astimezone(local_tz)
@@ -274,109 +218,63 @@ def _parse_rank_reward_window(text: str, server: str, now=None):
     m_next = re.search(r"[~–—-]\s*(\d{2})\s*[/-]\s*(\d{2})", raw[hit[1]:])
     if m_next:
         nm, nd = int(m_next.group(1)), int(m_next.group(2))
-        if _safe_dt(2024, nm, nd, 0, 0, srv_tz):
+        if safe_dt(2024, nm, nd):
             next_md = (nm, nd)
     return (claim_start_dt, next_md)
+
+
+def detect_season_period(self):
+    """OCR season start/end timestamps from total_assault_menu (up to 3 attempts)."""
+    if getattr(self, "ocr", None) is None:
+        return None
+    server = _get_server(self)
+
+    def _read():
+        s = self.ocr.get_region_res(self, (1120, 82, 1265, 114), "en-us", "Total Assault Season Start", "0123456789/:~- ", filter_score=0.2)
+        e = self.ocr.get_region_res(self, (1110, 110, 1265, 142), "en-us", "Total Assault Season End", "0123456789/:~- ", filter_score=0.2)
+        return (s, e)
+
+    period, last_raw = retry_ocr_parse(self, _read, lambda raw: parse_season_period(raw[0], raw[1], server))
+    if period is None and last_raw is not None:
+        log_kv(self, "Season", f"OPEN (period OCR failed: raw={last_raw[0]!r} / {last_raw[1]!r})", level="warning")
+    return period
 
 
 def detect_rank_reward_window(self):
     """OCR the Rank Reward claim window (up to 3 attempts)."""
     if getattr(self, "ocr", None) is None:
         return (None, None)
-    server, last_text = _get_server(self), ""
-    for _ in _retry_samples(self):
-        last_text = self.ocr.get_region_res(self, (405, 578, 860, 616), "en-us", "Total Assault Rank Reward Window", "0123456789/:~–- ", filter_score=0.2)
-        claim_start_dt, next_md = _parse_rank_reward_window(last_text, server)
-        if claim_start_dt is not None:
-            self.logger.info(f"Total Assault rank reward window: claim_start={claim_start_dt.isoformat()}, next_md={next_md} (raw={last_text!r})")
-            return (claim_start_dt, next_md)
-    self.logger.warning(f"Failed to recognize Total Assault rank reward window from OCR [{last_text}]")
+    server = _get_server(self)
+
+    def _read():
+        return self.ocr.get_region_res(
+            self, (405, 578, 860, 616), "en-us", "Total Assault Rank Reward Window", "0123456789/:~–- ", filter_score=0.2
+        )
+
+    def _parse(raw):
+        claim_start_dt, next_md = _parse_rank_reward_window(raw, server)
+        return (claim_start_dt, next_md) if claim_start_dt is not None else None
+
+    parsed, last_text = retry_ocr_parse(self, _read, _parse)
+    if parsed is not None:
+        claim_start_dt, next_md = parsed
+        next_label = f"{next_md[0]:02d}/{next_md[1]:02d}" if next_md else "unannounced"
+        log_kv(self, "Rank Reward Window", f"claim >= {_fmt_mdhm(claim_start_dt)} | next season {next_label}")
+        return (claim_start_dt, next_md)
+    log_kv(self, "Rank Reward Window", f"OCR failed (raw={last_text!r})", level="warning")
     return (None, None)
 
 
-def _is_last_season_day(end_dt, server: str, now=None) -> bool:
-    """Return True iff the next server 04:00 daily reset (19:00 UTC for Global) is at or after end_dt."""
-    if end_dt is None:
-        return False
-    now_aware = _ensure_aware_now(now)
-    srv_tz = _server_tz(server, now_aware.tzinfo)
-    end_aware = end_dt if end_dt.tzinfo is not None else end_dt.replace(tzinfo=srv_tz)
-    reset_hours = _SERVER_UI.get(server, {}).get("reset_tz_hours")
-    reset_tz = timezone(timedelta(hours=reset_hours)) if reset_hours is not None else srv_tz
-    now_reset = now_aware.astimezone(reset_tz)
-    next_reset = now_reset.replace(hour=4, minute=0, second=0, microsecond=0)
-    if next_reset <= now_reset:
-        next_reset += timedelta(days=1)
-    return next_reset >= end_aware.astimezone(reset_tz)
-
-
-def _resolve_next_season_open_dt(next_md, server: str, now=None):
-    """Resolve (month, day) to local 15:00 server-tz datetime using 7-day cross-year rollover and +1h retry.
-
-    Returns None when the resolved date exceeds _MAX_NEXT_SEASON_WAIT to guard against OCR misreads.
-    """
-    if next_md is None:
-        return None
-    try:
-        month, day = int(next_md[0]), int(next_md[1])
-    except (TypeError, ValueError, IndexError):
-        return None
-    now_aware = _ensure_aware_now(now)
-    local_tz = now_aware.tzinfo
-    srv_tz = _server_tz(server, local_tz)
-    now_srv = now_aware.astimezone(srv_tz)
-
-    cand = _safe_dt(now_srv.year, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
-    if cand is None or (cand <= now_srv and (now_srv - cand) > _CROSS_YEAR_THRESHOLD):
-        nxt = _safe_dt(now_srv.year + 1, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
-        if nxt is None or (nxt - now_srv) > _MAX_NEXT_SEASON_WAIT:
-            return None
-        return nxt.astimezone(local_tz)
-    if cand <= now_srv:
-        return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
-    prev = _safe_dt(now_srv.year - 1, month, day, _NEXT_SEASON_OPEN_HOUR, 0, srv_tz)
-    if prev and timedelta(0) <= (now_srv - prev) <= _CROSS_YEAR_THRESHOLD:
-        return (now_aware + _SAME_DAY_RETRY_DELTA).astimezone(local_tz)
-    if (cand - now_srv) > _MAX_NEXT_SEASON_WAIT:
-        return None
-    return cand.astimezone(local_tz)
-
-
-def _schedule_next_wakeup(self, target_dt, label: str, now=None) -> int:
-    if target_dt is None:
-        self.next_time = 0
-        self.logger.info(f"Total Assault next wakeup [{label}]: default daily schedule (next_time=0)")
-        return 0
-    now_aware = _ensure_aware_now(now)
-    target_aware = target_dt if target_dt.tzinfo is not None else target_dt.replace(tzinfo=now_aware.tzinfo)
-    self.next_time = max(60, math.ceil((target_aware - now_aware).total_seconds()))
-    self.logger.info(f"Total Assault next wakeup [{label}]: {target_aware.astimezone(now_aware.tzinfo).isoformat()} (next_time={self.next_time}s)")
-    return self.next_time
-
-
 def _update_total_assault_state(self, **updates):
-    cfg = getattr(self, "config", None)
-    raw = getattr(cfg, "total_assault", None) if cfg is not None else None
-    data = {**_DEFAULT_TA_STATE, **(raw if isinstance(raw, dict) else {})}
-    data.update({k: v for k, v in updates.items() if k in _DEFAULT_TA_STATE})
-    if cfg is not None:
-        try:
-            cfg.total_assault = data
-        except Exception:
-            pass
-    cfg_set = getattr(self, "config_set", None)
-    if cfg_set is not None and hasattr(cfg_set, "set"):
-        try:
-            cfg_set.set("total_assault", data)
-        except Exception as e:
-            self.logger.warning(f"Failed to persist total_assault state: {e}")
+    return update_config_state(self, "total_assault", _DEFAULT_TA_STATE, **updates)
 
 
-def _schedule_next_season(self, next_md, state_updates: dict, prefix: str, now_aware):
-    next_open_dt = _resolve_next_season_open_dt(next_md, _get_server(self), now=now_aware)
+def _schedule_next_season(self, next_md, state_updates: dict, now_aware):
+    next_open_dt = resolve_next_season_open_dt(next_md, _get_server(self), _NEXT_SEASON_OPEN_HOUR, now=now_aware)
     state_updates["next_open_time"] = int(next_open_dt.timestamp()) if next_open_dt is not None else -1
     _update_total_assault_state(self, **state_updates)
-    _schedule_next_wakeup(self, next_open_dt, f"{prefix}_next_season" if next_open_dt else f"{prefix}_next_unknown", now=now_aware)
+    label = "next_season" if next_open_dt is not None else "next_unknown"
+    schedule_next_wakeup(self, next_open_dt, label, now=now_aware)
 
 
 # --- Screen inspection (read-only) ---
@@ -509,7 +407,7 @@ def to_total_assault_menu(self, skip_first_screenshot=False):
     server = _get_server(self)
     ui = _SERVER_UI[server]
     rgb_reactions = {
-        "main_page": ui["bus_btn"],
+        "main_page": picture.MAIN_PAGE_BUS_BUTTON[server],
         "reward_acquired": (640, 100),
         **{f"formation_edit{i}": (62, 38) for i in (1, 2, 3, 4)},
     }
@@ -603,24 +501,37 @@ def _dismiss_menu_popups(self) -> bool:
     return False
 
 
+def _swipe_list(self, fy: int, ty: int, duration: float = 0.8) -> bool:
+    """Swipe the difficulty list vertically; returns False when the list hits its scroll boundary."""
+    if getattr(self, "latest_img_array", None) is None:
+        self.swipe(950, fy, 950, ty, duration=duration, post_sleep_time=0.8)
+        self.update_screenshot_array()
+        return True
+    return image.swipe_and_check_changed(
+        self, 950, fy, 950, ty, area=(650, 130, 1220, 595), duration=duration, post_sleep_time=0.8
+    )
+
+
 def find_difficulty(self, difficulty_key: str, max_swipe=6):
     """Locate an unlocked difficulty enter-button center (bx, by) via swipe_search_target_str, or None."""
     difficulties = _get_difficulties(self)
     key = _normalize_difficulty(str(difficulty_key))
     if key not in difficulties:
-        self.logger.warning(f"Unknown Total Assault difficulty: {key}")
+        log_kv(self, "Difficulty", f"Unknown difficulty [{key}]", level="warning")
         return None
     ui = _get_ui(self)
     search_area, (cx_off, cy_off) = ui["search_area"], ui["enter_offset"]
 
     # Unlocked rows sit at the top; dismiss delayed post-battle popups or recover upward when none are visible.
     for _ in range(3):
+        if not getattr(self, "flag_run", True):
+            return None
         if _find_enter_buttons(self, search_area):
             break
         if _dismiss_menu_popups(self):
             continue
-        self.swipe(950, 260, 950, 560, duration=0.6, post_sleep_time=0.8)
-        self.update_screenshot_array()
+        if not _swipe_list(self, 260, 560, duration=0.6):
+            break
 
     pos = image.swipe_search_target_str(
         self=self,
@@ -644,15 +555,15 @@ def find_difficulty(self, difficulty_key: str, max_swipe=6):
 
 def detect_highest_unlocked_difficulty(self, maxx_idx: int):
     """Probe the highest unlocked tier <= maxx_idx, returning (best_idx, button_center_or_None)."""
-    self.logger.info(f"Detect highest unlocked Total Assault difficulty <= index {maxx_idx}")
-    best_idx, best_pos = -1, None
+    difficulties = _get_difficulties(self)
+    best_idx, best_pos, stop_reason = -1, None, "list end"
 
     def _probe_screen():
-        nonlocal best_idx, best_pos
+        nonlocal best_idx, best_pos, stop_reason
         rows, progressed = _scan_unlocked_on_screen(self), False
         for idx, center in rows:
             if idx == maxx_idx:
-                best_idx, best_pos = idx, center
+                best_idx, best_pos, stop_reason = idx, center, "probe cap"
                 return rows, True, True
             if idx < maxx_idx:
                 if idx > best_idx:
@@ -661,46 +572,55 @@ def detect_highest_unlocked_difficulty(self, maxx_idx: int):
                     # Refresh best_pos whenever best_idx remains visible after scrolling.
                     best_pos = center
         if best_idx >= 0 and _is_next_row_locked_on_screen(self, rows, best_idx, best_pos):
-            self.logger.info(f"Next tier below index {best_idx} is visibly locked on screen; stop probing")
+            stop_reason = f"{difficulties[best_idx + 1]} locked"
             return rows, True, progressed
         return rows, False, progressed
 
+    def _done():
+        if best_idx < 0:
+            log_kv(self, "Unlocked", "None found", level="warning")
+        else:
+            log_kv(self, "Unlocked", f"{difficulties[best_idx]} ({stop_reason})")
+        return best_idx, best_pos
+
     rows, done, _ = _probe_screen()
     if done:
-        return best_idx, best_pos
+        return _done()
 
     if not rows and _dismiss_menu_popups(self):
         rows, done, _ = _probe_screen()
         if done:
-            return best_idx, best_pos
+            return _done()
 
     # Recover upward (up to 5 swipes to cover LUNATIC -> NORMAL) when below maxx_idx or in all-locked rows.
     if (not rows) or (min(r[0] for r in rows) > maxx_idx):
         for _ in range(5):
-            self.swipe(950, 320, 950, 520, duration=0.8, post_sleep_time=0.8)
-            self.update_screenshot_array()
+            if not getattr(self, "flag_run", True):
+                return _done()
+            if not _swipe_list(self, 320, 520):
+                break
             rows, done, _ = _probe_screen()
             if done:
-                return best_idx, best_pos
+                return _done()
             if rows and min(r[0] for r in rows) <= maxx_idx:
                 break
 
-    # Probe downward (up to 5 swipes to reach LUNATIC) until maxx_idx, locked next row, or no progress.
+    # Probe downward (up to 5 swipes to reach LUNATIC) until maxx_idx, locked next row, boundary, or no progress.
     for _ in range(5):
-        if best_idx >= maxx_idx:
+        if best_idx >= maxx_idx or not getattr(self, "flag_run", True):
             break
         prev_best = best_idx
-        self.swipe(950, 520, 950, 320, duration=0.8, post_sleep_time=0.8)
-        self.update_screenshot_array()
+        if not _swipe_list(self, 520, 320):
+            break
         rows, done, progressed = _probe_screen()
         if done:
-            return best_idx, best_pos
+            return _done()
         if not progressed and best_idx == prev_best:
             if not any(idx == best_idx for idx, _ in rows):
                 best_pos = None
             break
 
-    return best_idx, best_pos
+    return _done()
 
 
 def _run_single_battle(self) -> str:
@@ -710,7 +630,7 @@ def _run_single_battle(self) -> str:
         self,
         rgb_ends="fighting_feature",
         rgb_reactions={f"formation_edit{i}": sortie_pos for i in (1, 2, 3, 4)},
-        img_ends=list(_WIN_ENDS + _LOSE_ENDS),
+        img_ends=_BATTLE_END_IMGS,
         img_reactions={
             "total_assault_use-ticket-notice-insurance": (767, 498),
             "total_assault_use-ticket-notice": (767, 498),
@@ -733,18 +653,17 @@ def _run_single_battle(self) -> str:
         return "lose"
 
     if entered == "fighting_feature":
-        # Wait out the opening flash on the speed button so set_acc() does not misread 3x as 1x.
-        for _ in range(6):
-            self.update_screenshot_array()
-            if not color.rgb_in_range(self, 1215, 625, 245, 255, 245, 255, 245, 255):
-                set_acc(self)
-                break
-        set_auto(self)
+        # set_acc_and_auto rejects pure-white battle-intro flashes and catches early end screens.
+        early = set_acc_and_auto(self, img_ends=_BATTLE_END_IMGS)
+        if early in _WIN_ENDS:
+            return "win"
+        if early in _LOSE_ENDS:
+            return "lose"
 
     res = picture.co_detect(
         self,
         rgb_reactions={"fighting_feature": (-1, -1)},
-        img_ends=list(_WIN_ENDS + _LOSE_ENDS),
+        img_ends=_BATTLE_END_IMGS,
         img_reactions={"main_page_skip-notice": (769, 503)},
         skip_first_screenshot=True,
         tentative_click=True,
@@ -755,9 +674,10 @@ def _run_single_battle(self) -> str:
     return "win" if res in _WIN_ENDS else "lose"
 
 
-def give_up_current_fight(self):
+def give_up_current_fight(self, log: bool = True):
     """Forfeit the active unfinished fight on the top row and return to total_assault_menu."""
-    self.logger.info("Give up current Total Assault fight")
+    if log:
+        log_kv(self, "Ongoing Fight", "Forfeiting current attempt")
     ui = _SERVER_UI[_get_server(self)]
     to_room_info(self, ui["ongoing_btn"], skip_first_screenshot=True)
     picture.co_detect(
@@ -771,50 +691,63 @@ def give_up_current_fight(self):
     )
 
 
-def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False) -> str:
-    """Challenge level_idx with up to 4 squads in relay; returns win/lose/no_ticket/not_found."""
+def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, ticket_label: str = None) -> str:
+    """Challenge level_idx with up to 4 squads in relay; returns win/lose/no_ticket/unusable/not_found."""
     difficulties = _get_difficulties(self)
     if not (0 <= level_idx < len(difficulties)):
         return "not_found"
     diff_name = difficulties[level_idx]
-    self.logger.info(f"Start Total Assault fight: {diff_name}" + (" (practice)" if practice else ""))
+    key = f"[Battle] {diff_name}"
 
     ongoing_btn = _SERVER_UI[_get_server(self)]["ongoing_btn"]
     attempted = False
+    in_formation = False
     for step, team_id in enumerate((1, 2, 3, 4)):
-        if attempted:
-            btn_pos = ongoing_btn
-        else:
-            btn_pos = enter_pos if (step == 0 and enter_pos is not None) else find_difficulty(self, diff_name)
-            if btn_pos is None:
-                self.logger.warning(f"Difficulty {diff_name} not unlocked or not found")
-                return "not_found"
+        if not getattr(self, "flag_run", True):
+            break
+        if not in_formation:
+            if attempted:
+                btn_pos = ongoing_btn
+            else:
+                btn_pos = enter_pos if (step == 0 and enter_pos is not None) else find_difficulty(self, diff_name)
+                if btn_pos is None:
+                    log_kv(self, key, "Not unlocked or not found", level="warning")
+                    return "not_found"
+            to_room_info(self, btn_pos, skip_first_screenshot=(step == 0 and enter_pos is not None))
 
-        self.logger.info(f"Select formation {team_id} for {diff_name}")
-        to_room_info(self, btn_pos, skip_first_screenshot=(step == 0 and enter_pos is not None))
         # First practice attempt clicks Practice; subsequent relay attempts re-enter via the right-hand button.
+        # When already on formation_edit (after skipping an unusable squad), switch squad tabs in-place.
         if to_formation_edit(self, team_id, practice=(practice and not attempted), skip_first_screenshot=True) == "no_ticket":
-            self.logger.warning("Inadequate Total Assault ticket")
+            log_kv(self, key, "Inadequate ticket", level="warning")
             to_total_assault_menu(self, skip_first_screenshot=True)
             return "no_ticket"
 
         if not is_formation_usable(self):
-            self.logger.info(f"Formation {team_id} unusable, skip")
-            to_total_assault_menu(self, skip_first_screenshot=True)
+            log_kv(self, key, f"Squad {team_id} -> SKIP (unusable)")
+            in_formation = True
             continue
 
+        in_formation = False
+        extra = f" (tickets {ticket_label})" if (not attempted and ticket_label) else ""
+        p_tag = " [PRACTICE]" if practice else ""
+        log_kv(self, key, f"Squad {team_id} enter{extra}{p_tag}")
         attempted = True
         result = _run_single_battle(self)
         to_total_assault_menu(self, skip_first_screenshot=True)
         if result == "win":
-            self.logger.info(f"Total Assault {diff_name} SUCCEEDED (formation {team_id})")
+            log_kv(self, key, f"Squad {team_id} -> WIN")
             return "win"
-        self.logger.info(f"Total Assault {diff_name} formation {team_id} FAILED")
+        log_kv(self, key, f"Squad {team_id} -> FAIL")
 
-    return "lose" if attempted else "not_found"
+    if in_formation:
+        to_total_assault_menu(self, skip_first_screenshot=True)
+    if attempted:
+        return "lose"
+    log_kv(self, key, "No usable squad (1..4 skipped)", level="warning")
+    return "unusable"
 
 
-def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
+def sweep_difficulty(self, level_idx: int, tickets: int, log_ok: bool = True) -> str:
     """Sweep a cleared difficulty for the requested ticket count; returns ok/unavailable/no_ticket/not_found."""
     if int(tickets) <= 0:
         return "ok"
@@ -822,7 +755,7 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     if not (0 <= level_idx < len(difficulties)):
         return "not_found"
     diff_name = difficulties[level_idx]
-    self.logger.info(f"Sweep Total Assault {diff_name} x{tickets}")
+    key = f"[Sweep]  {diff_name}"
 
     btn_pos = find_difficulty(self, diff_name)
     if btn_pos is None:
@@ -830,7 +763,7 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
     to_room_info(self, btn_pos, skip_first_screenshot=False)
 
     if not is_sweep_available(self):
-        self.logger.warning(f"Sweep unavailable for {diff_name}")
+        log_kv(self, key, "Unavailable", level="warning")
         to_total_assault_menu(self, skip_first_screenshot=True)
         return "unavailable"
 
@@ -846,6 +779,7 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
         skip_first_screenshot=True,
     )
     if res == "total_assault_inadequate-ticket":
+        log_kv(self, key, "Inadequate ticket", level="warning")
         to_total_assault_menu(self, skip_first_screenshot=True)
         return "no_ticket"
 
@@ -856,14 +790,15 @@ def sweep_difficulty(self, level_idx: int, tickets: int) -> str:
         skip_first_screenshot=True,
     )
     to_total_assault_menu(self, skip_first_screenshot=True)
+    if log_ok:
+        log_kv(self, key, f"x{tickets} -> OK")
     return "ok"
 
 
-def _claim_current_reward_tab(self, reward_kind: str, label: str) -> bool:
+def _claim_current_reward_tab(self, reward_kind: str, key_label: str) -> bool:
     if not is_reward_claimable(self):
-        self.logger.info(f"{label}: not claimable, skip")
+        log_kv(self, key_label, "Not claimable, skip")
         return False
-    self.logger.info(f"{label}: claimable, claiming")
     self.click(1056, 577, duration=0.8, wait_over=True)
     if _has_template(self, "total_assault_receive-reward-grey"):
         picture.co_detect(
@@ -874,7 +809,7 @@ def _claim_current_reward_tab(self, reward_kind: str, label: str) -> bool:
         )
     else:
         to_reward_tab(self, reward_kind, skip_first_screenshot=False)
-    self.logger.info(f"{label}: collected")
+    log_kv(self, key_label, "Claimed")
     return True
 
 
@@ -882,7 +817,7 @@ def collect_accumulated_point_reward(self) -> bool:
     to_total_assault_menu(self, skip_first_screenshot=False)
     to_total_assault_info(self, skip_first_screenshot=True)
     to_reward_tab(self, "accumulated_point", skip_first_screenshot=True)
-    claimed = _claim_current_reward_tab(self, "accumulated_point", "Accumulated Point Reward")
+    claimed = _claim_current_reward_tab(self, "accumulated_point", "Accumulated Reward")
     to_total_assault_menu(self, skip_first_screenshot=True)
     return claimed
 
@@ -905,7 +840,7 @@ def _load_options(self, difficulties: list) -> dict:
         raw = str(getattr(cfg, key, default) or default).strip().lower()
         if raw in valid:
             return raw
-        self.logger.warning(f"Unknown {key} [{raw}], fallback to [{default}]")
+        log_kv(self, "Config Warning", f"Unknown {key} [{raw}] -> fallback [{default}]", level="warning")
         return default
 
     def _flag(key, default=True):
@@ -918,14 +853,14 @@ def _load_options(self, difficulties: list) -> dict:
             return difficulties.index(name), name
         idx = min(max(0, fallback_idx), len(difficulties) - 1) if difficulties else 0
         fb = difficulties[idx] if difficulties else "NORMAL"
-        self.logger.warning(f"Unknown Total Assault difficulty [{name}], fallback to [{fb}]")
+        log_kv(self, "Config Warning", f"Unknown {key} [{name}] -> fallback [{fb}]", level="warning")
         return idx, fb
 
     try:
         reserve = int(getattr(cfg, "totalForceFightReserveTickets", 3))
         reserve = -1 if reserve < 0 else reserve
     except (TypeError, ValueError):
-        self.logger.warning("Invalid totalForceFightReserveTickets, fallback to 3")
+        log_kv(self, "Config Warning", "Invalid totalForceFightReserveTickets -> fallback [3]", level="warning")
         reserve = 3
 
     auto_idx, auto_name = _diff("totalForceFightDifficulty", 0)
@@ -941,49 +876,91 @@ def _load_options(self, difficulties: list) -> dict:
     }
 
 
+def _log_config_summary(self, opt: dict) -> None:
+    server = _get_server(self)
+    identifier = getattr(self, "identifier", None)
+    server_label = f"{server} ({identifier})" if identifier and identifier != server else server
+    practice_tag = " [PRACTICE_ONLY]" if PRACTICE_ONLY else ""
+
+    log_section(self, "Total Assault")
+    log_kv(self, "Server", server_label)
+    if opt["mode"] == "manual_only":
+        log_kv(self, "Mode", f"manual_only{practice_tag}")
+    else:
+        log_kv(self, "Mode", f"{opt['mode']} (unfinished={opt['unfinished']}){practice_tag}")
+        if opt["mode"] == "manual_high":
+            log_kv(self, "Target", f"auto={opt['auto_name']} | manual={opt['manual_name']} | reserve={opt['reserve']}")
+        else:
+            log_kv(self, "Target", opt["auto_name"])
+    acc_s = "on" if opt["acc_reward"] else "off"
+    sea_s = "on" if opt["season_reward"] else "off"
+    log_kv(self, "Rewards", f"accumulated={acc_s} | season={sea_s}")
+
+
 def _avail_tickets(cur: int, reserve: int) -> int:
     return 0 if (cur <= 0 or reserve < 0) else max(0, int(cur) - int(reserve))
 
 
-def _sweep_remaining(self, level_idx: int, reserve: int, initial_tickets: int = None) -> tuple:
+def _sweep_remaining(self, level_idx: int, reserve: int, initial_tickets: int = None, max_tickets: int = None) -> tuple:
+    difficulties = _get_difficulties(self)
+    diff_name = difficulties[level_idx] if 0 <= level_idx < len(difficulties) else str(level_idx)
     did_sweep, tickets = False, initial_tickets
-    for step in range(3):
-        if step > 0 or tickets is None:
-            tickets, _ = get_tickets(self)
+    for _ in range(3):
+        if tickets is None:
+            tickets, max_tickets = get_tickets(self)
         budget = _avail_tickets(tickets, reserve)
-        if budget <= 0 or sweep_difficulty(self, level_idx, budget) != "ok":
+        if budget <= 0 or sweep_difficulty(self, level_idx, budget, log_ok=False) != "ok":
             return did_sweep, tickets
         did_sweep = True
-    return did_sweep, get_tickets(self)[0]
+        tickets, max_tickets = get_tickets(self)
+        t_str = f" (tickets {tickets}/{max_tickets})" if tickets >= 0 and max_tickets else ""
+        log_kv(self, f"[Sweep]  {diff_name}", f"x{budget} -> OK{t_str}")
+        if _avail_tickets(tickets, reserve) <= 0:
+            return did_sweep, tickets
+    return did_sweep, tickets
 
 
 def _finish_active_season(self, period, collect_acc_reward: bool, collect_season_reward: bool, now=None):
-    if collect_acc_reward:
-        collect_accumulated_point_reward(self)
-    else:
-        self.logger.info("Total Assault accumulated point reward collection disabled; skipping")
-
-    now_aware = _ensure_aware_now(now)
+    now_aware = ensure_aware_now(now)
     end_dt = period[1] if period is not None else None
-    if end_dt is None or not _is_last_season_day(end_dt, _get_server(self), now=now_aware):
-        _schedule_next_wakeup(self, None, "active_regular_day", now=now_aware)
+    is_last_day = end_dt is not None and is_last_season_day(end_dt, _get_server(self), now=now_aware)
+
+    claim_start_dt, next_md = None, None
+    if collect_acc_reward and is_last_day:
+        # Visit the Info modal once on the last day: claim accumulated rewards, then switch directly to rank tab.
+        to_total_assault_menu(self, skip_first_screenshot=False)
+        to_total_assault_info(self, skip_first_screenshot=True)
+        to_reward_tab(self, "accumulated_point", skip_first_screenshot=True)
+        _claim_current_reward_tab(self, "accumulated_point", "Accumulated Reward")
+        to_reward_tab(self, "rank", skip_first_screenshot=True)
+        claim_start_dt, next_md = detect_rank_reward_window(self)
+        to_total_assault_menu(self, skip_first_screenshot=True)
+    else:
+        if collect_acc_reward:
+            collect_accumulated_point_reward(self)
+        else:
+            log_kv(self, "Accumulated Reward", "Disabled, skip")
+        if is_last_day:
+            claim_start_dt, next_md = _read_rank_reward_window_from_menu(self)
+
+    if not is_last_day:
+        schedule_next_wakeup(self, None, "active_regular_day", now=now_aware)
         return
 
-    self.logger.info(f"Total Assault is on its last season day (end={end_dt.isoformat()}); reading rank reward window")
-    claim_start_dt, next_md = _read_rank_reward_window_from_menu(self)
     updates = {"rank_reward_claim_time": int(claim_start_dt.timestamp())} if claim_start_dt else {}
     if collect_season_reward:
         if updates:
             _update_total_assault_state(self, **updates)
         target = (claim_start_dt + _RANK_REWARD_SETTLE_BUFFER) if claim_start_dt else (end_dt + _LAST_DAY_FALLBACK_OFFSET)
-        label = "active_last_day_to_rank_reward" if claim_start_dt else "active_last_day_to_rank_reward_fallback"
-        _schedule_next_wakeup(self, target, label, now=now_aware)
+        label = "rank_reward" if claim_start_dt else "rank_reward_fallback"
+        schedule_next_wakeup(self, target, label, now=now_aware)
         return
-    _schedule_next_season(self, next_md, updates, "active_last_day_to", now_aware)
+    _schedule_next_season(self, next_md, updates, now_aware)
 
 
 def _handle_off_season(self, collect_season_reward: bool, now=None) -> bool:
-    now_aware = _ensure_aware_now(now)
+    now_aware = ensure_aware_now(now)
+    log_kv(self, "Season", "OFF-SEASON")
     _update_total_assault_state(self, open="off_season")
     to_total_assault_info(self, skip_first_screenshot=True)
     to_reward_tab(self, "rank", skip_first_screenshot=True)
@@ -995,59 +972,87 @@ def _handle_off_season(self, collect_season_reward: bool, now=None) -> bool:
 
     # During post-close tallying (now < claim_start), defer instead of treating the grey Claim button as claimed.
     if collect_season_reward and claim_start_dt is not None and now_aware < claim_start_dt:
-        self.logger.info(f"Total Assault rank reward settling until {claim_start_dt.isoformat()}; deferring claim")
+        log_kv(self, "Rank Reward", f"Settling -> defer until {_fmt_mdhm(claim_start_dt)}")
         to_total_assault_menu(self, skip_first_screenshot=True)
         _update_total_assault_state(self, **updates)
-        _schedule_next_wakeup(self, claim_start_dt + _RANK_REWARD_SETTLE_BUFFER, "off_season_settling", now=now_aware)
+        schedule_next_wakeup(self, claim_start_dt + _RANK_REWARD_SETTLE_BUFFER, "settling", now=now_aware)
+        log_section(self, "Total Assault Finished")
         return True
 
     if collect_season_reward:
         _claim_current_reward_tab(self, "rank", "Rank Reward")
     else:
-        self.logger.info("Total Assault season rank reward collection disabled; skipping claim")
+        log_kv(self, "Rank Reward", "Disabled, skip")
     to_total_assault_menu(self, skip_first_screenshot=True)
-    _schedule_next_season(self, next_md, updates, "off_season", now_aware)
+    _schedule_next_season(self, next_md, updates, now_aware)
+    log_section(self, "Total Assault Finished")
     return True
 
 
-def _run_battle_progression(self, start_idx: int, start_pos, auto_idx: int, fight_reserve: int, tickets: int) -> tuple:
+def _run_battle_progression(
+    self,
+    start_idx: int,
+    start_pos,
+    auto_idx: int,
+    fight_reserve: int,
+    tickets: int,
+    max_tickets: int = 0,
+) -> tuple:
     """Fight start_idx, then climb toward auto_idx on win or downgrade toward NORMAL on defeat; returns (max_cleared, tickets)."""
-    res = fight_difficulty(self, start_idx, enter_pos=start_pos, practice=PRACTICE_ONLY)
+    difficulties = _get_difficulties(self)
+
+    def _t_label(cur, cap):
+        return f"{cur}/{cap}" if (cur >= 0 and cap) else None
+
+    res = fight_difficulty(self, start_idx, enter_pos=start_pos, practice=PRACTICE_ONLY, ticket_label=_t_label(tickets, max_tickets))
     if res == "win":
         max_cleared, pri = start_idx, start_idx
         while not PRACTICE_ONLY and pri < auto_idx and self.flag_run:
-            tickets = get_tickets(self)[0]
+            tickets, max_tickets = get_tickets(self)
             if _avail_tickets(tickets, fight_reserve) <= 0:
                 break
             pri += 1
-            res = fight_difficulty(self, pri, enter_pos=None, practice=False)
+            res = fight_difficulty(self, pri, enter_pos=None, practice=False, ticket_label=_t_label(tickets, max_tickets))
             if res == "win":
                 max_cleared = pri
             else:
                 if res == "lose":
-                    give_up_current_fight(self)
+                    log_kv(
+                        self,
+                        f"[Battle] {difficulties[pri]}",
+                        f"LOSE -> forfeit, stop climbing (cleared={difficulties[max_cleared]})",
+                        level="warning",
+                    )
+                    give_up_current_fight(self, log=False)
                 break
         return max_cleared, tickets
 
     if res == "lose":
-        give_up_current_fight(self)
         if PRACTICE_ONLY:
+            log_kv(self, f"[Battle] {difficulties[start_idx]}", "LOSE -> forfeit [PRACTICE]", level="warning")
+            give_up_current_fight(self, log=False)
             return -1, tickets
+        if start_idx == 0:
+            log_kv(self, f"[Battle] {difficulties[0]}", "LOSE -> forfeit (failed even NORMAL)", level="warning")
+            give_up_current_fight(self, log=False)
+            return -1, tickets
+        log_kv(self, f"[Battle] {difficulties[start_idx]}", "LOSE -> forfeit, downgrade", level="warning")
+        give_up_current_fight(self, log=False)
         pri = start_idx
         while pri > 0 and self.flag_run:
-            tickets = get_tickets(self)[0]
+            tickets, max_tickets = get_tickets(self)
             if _avail_tickets(tickets, fight_reserve) <= 0:
                 break
             pri -= 1
-            res = fight_difficulty(self, pri, enter_pos=None, practice=False)
+            res = fight_difficulty(self, pri, enter_pos=None, practice=False, ticket_label=_t_label(tickets, max_tickets))
             if res == "win":
                 return pri, tickets
             if res == "lose":
-                give_up_current_fight(self)
+                msg = "LOSE -> forfeit (failed even NORMAL)" if pri == 0 else "LOSE -> forfeit, downgrade"
+                log_kv(self, f"[Battle] {difficulties[pri]}", msg, level="warning")
+                give_up_current_fight(self, log=False)
             else:
                 break
-        if res == "lose" and pri == 0:
-            self.logger.warning("Failed to clear even NORMAL difficulty")
     return -1, tickets
 
 
@@ -1055,54 +1060,51 @@ def implement(self) -> bool:
     self.next_time = 0
     difficulties = _get_difficulties(self)
     opt = _load_options(self, difficulties)
-    self.logger.info(
-        f"Total Assault start [{_get_server(self)}] mode={opt['mode']}, auto_diff={opt['auto_name']}, "
-        f"manual_diff={opt['manual_name']}, reserve={opt['reserve']}, unfinished={opt['unfinished']}, "
-        f"acc_reward={opt['acc_reward']}, season_reward={opt['season_reward']}"
-        + (", PRACTICE_ONLY" if PRACTICE_ONLY else "")
-    )
+    _log_config_summary(self, opt)
 
     self.to_main_page()
     to_total_assault_menu(self, skip_first_screenshot=True)
 
     if get_season_state(self) == "off_season":
-        self.logger.info("Total Assault has ended (off-season); handling rank reward and next season schedule")
         return _handle_off_season(self, collect_season_reward=opt["season_reward"])
 
     period = detect_season_period(self)
     updates = {"open": "open"}
     if period is not None:
         updates.update(start_time=int(period[0].timestamp()), end_time=int(period[1].timestamp()))
+        last_tag = " [LAST DAY]" if is_last_season_day(period[1], _get_server(self)) else ""
+        log_kv(self, "Season", f"OPEN ({_fmt_mdhm(period[0])} ~ {_fmt_mdhm(period[1])}){last_tag}")
     _update_total_assault_state(self, **updates)
 
     def _finish():
         _finish_active_season(self, period, opt["acc_reward"], opt["season_reward"])
-        self.logger.info("Total Assault task finished")
+        log_section(self, "Total Assault Finished")
         return True
 
     if opt["mode"] == "manual_only":
-        self.logger.info("Total Assault mode is manual_only; skipping battles/sweeps")
+        log_kv(self, "Plan", "Manual only -> skip battle/sweep")
         return _finish()
 
-    tickets, max_tickets = get_tickets(self)
+    tickets, max_tickets = get_tickets(self, abort_hint=True)
     if tickets < 0:
-        self.logger.warning("Aborting Total Assault without spending tickets due to OCR failure")
+        log_section(self, "Total Assault Finished")
         return True
-    self.logger.info(f"Total Assault tickets: {tickets}/{max_tickets}")
+    log_kv(self, "Tickets", f"{tickets}/{max_tickets}")
 
     if has_unfinished_fight(self):
         if opt["unfinished"] == "pause":
-            self.logger.warning(f"Unfinished Total Assault fight in {opt['mode']} mode (unfinished=pause); skipping")
+            log_kv(self, "Unfinished Fight", "Detected (action=pause) -> skip battle/sweep", level="warning")
             return _finish()
-        self.logger.info(f"Unfinished Total Assault fight in {opt['mode']} mode (unfinished=cancel); giving up")
-        give_up_current_fight(self)
-        tickets, max_tickets = get_tickets(self)
+        log_kv(self, "Unfinished Fight", "Detected (action=cancel) -> forfeiting", level="warning")
+        give_up_current_fight(self, log=False)
+        tickets, max_tickets = get_tickets(self, abort_hint=True)
         if tickets < 0:
-            self.logger.warning("Aborting Total Assault after cancelling unfinished fight due to ticket OCR failure")
+            log_section(self, "Total Assault Finished")
             return True
-        self.logger.info(f"Total Assault tickets after cancel: {tickets}/{max_tickets}")
+        log_kv(self, "Tickets", f"{tickets}/{max_tickets} (after forfeit)")
 
     if tickets == 0:
+        log_kv(self, "Plan", "No tickets left -> skip battle/sweep")
         return _finish()
 
     auto_idx, manual_idx, reserve_cfg = opt["auto_idx"], opt["manual_idx"], opt["reserve"]
@@ -1112,35 +1114,38 @@ def implement(self) -> bool:
     if effective_mode == "manual_high":
         highest_idx, highest_pos = detect_highest_unlocked_difficulty(self, min(manual_idx + 1, len(difficulties) - 1))
         if highest_idx < 0:
-            self.logger.warning("No unlocked Total Assault difficulty found")
             return _finish()
 
         if manual_idx < len(difficulties) - 1 and highest_idx > manual_idx:
             # Target manual tier cleared this season: lift reserve and sweep it first if unlocked today.
-            self.logger.info(f"Manual target [{opt['manual_name']}] cleared (unlocked [{difficulties[highest_idx]}]); clearing all tickets")
+            log_kv(self, "Plan", f"Manual {opt['manual_name']} cleared -> lift reserve, sweep {opt['manual_name']}")
             if not PRACTICE_ONLY and tickets > 0:
-                swept_manual, tickets = _sweep_remaining(self, manual_idx, 0, initial_tickets=tickets)
+                swept_manual, tickets = _sweep_remaining(self, manual_idx, 0, initial_tickets=tickets, max_tickets=max_tickets)
                 if swept_manual and tickets <= 0:
                     return _finish()
             pri, pos = auto_idx, None
         elif highest_idx <= auto_idx:
             # Opening climb: push to auto_idx without reserving; reserve applies to sweeping afterward.
-            self.logger.info(f"Opening push toward [{opt['auto_name']}] (highest unlocked [{difficulties[highest_idx]}]); reserve={reserve_cfg} applies after clear")
+            log_kv(self, "Plan", f"Opening push {difficulties[highest_idx]} -> {opt['auto_name']} (sweep reserve={reserve_cfg})")
             pri, pos, sweep_reserve = highest_idx, highest_pos, reserve_cfg
         else:
             # Waiting for manual clear: strictly preserve reserve_cfg tickets.
             fight_reserve = sweep_reserve = reserve_cfg
             if _avail_tickets(tickets, fight_reserve) <= 0:
-                self.logger.info(f"Manual target [{opt['manual_name']}] not cleared yet; reserving tickets (cur={tickets}/{max_tickets}, reserve={reserve_cfg})")
+                log_kv(self, "Plan", f"Wait manual {opt['manual_name']} -> reserve {tickets}/{max_tickets}, skip battle")
                 return _finish()
+            log_kv(self, "Plan", f"Wait manual {opt['manual_name']} -> clear overflow on {opt['auto_name']} (reserve={reserve_cfg})")
             pri, pos = auto_idx, None
     else:
         pri, pos = detect_highest_unlocked_difficulty(self, auto_idx)
         if pri < 0:
-            self.logger.warning("No unlocked Total Assault difficulty found")
             return _finish()
+        if pri < auto_idx:
+            log_kv(self, "Plan", f"Climb {difficulties[pri]} -> {opt['auto_name']}, sweep remaining")
+        else:
+            log_kv(self, "Plan", f"Fight {difficulties[pri]}, sweep remaining")
 
-    max_sweepable, tickets = _run_battle_progression(self, pri, pos, auto_idx, fight_reserve, tickets)
+    max_sweepable, tickets = _run_battle_progression(self, pri, pos, auto_idx, fight_reserve, tickets, max_tickets)
     if not PRACTICE_ONLY and max_sweepable >= 0 and _avail_tickets(tickets, sweep_reserve) > 0:
-        _sweep_remaining(self, max_sweepable, sweep_reserve)
+        _sweep_remaining(self, max_sweepable, sweep_reserve, max_tickets=max_tickets)
     return _finish()
