@@ -57,6 +57,7 @@ _TASK_ALIAS = {
     "start_explore_activity_story"    : "explore_activity_story",
     "start_explore_activity_mission"  : "explore_activity_mission",
     "start_explore_activity_challenge": "explore_activity_challenge",
+    "start_student_status_scan"       : "student_status_scan",
 }
 
 MAX_SHA_TEST_TIMEOUT = 10.0

@@ -11,6 +11,20 @@ from core import utils
 from core.device.uiautomator2_client import BAAS_U2_Initer, U2Client, __atx_agent_version__
 
 
+CANONICAL_SIZE = (1280, 720)
+
+
+def to_canonical_720p(img):
+    """Return ``img`` normalized to canonical 1280x720 BGR (zero-copy when already 720p)."""
+    if img is None or img.ndim < 2:
+        return img
+    height, width = img.shape[:2]
+    if (width, height) == CANONICAL_SIZE:
+        return img
+    interp = cv2.INTER_AREA if (width > CANONICAL_SIZE[0] or height > CANONICAL_SIZE[1]) else cv2.INTER_CUBIC
+    return cv2.resize(img, CANONICAL_SIZE, interpolation=interp)
+
+
 def normalize_screenshot(baas, img):
     """Rotate portrait Android frames to landscape and sync cached resolution."""
     if img is None or img.ndim < 2:

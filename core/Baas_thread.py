@@ -60,6 +60,7 @@ func_dict = {
     'collect_daily_free_power': module.collect_daily_free_power.implement,
     'final_restriction_rls': module.final_restriction_rls.implement,
     'event_recap_story': module.event_recap_story.implement,
+    'student_status_scan': module.student_status_scan.implement,
 }
 
 
@@ -114,6 +115,8 @@ class Baas_thread:
         self.shared_memory_name = None
         self.rgb_feature = None
         self.latest_img_array = None
+        self._canonical_img_src = None
+        self._canonical_img_720p = None
         self.stage_data = {}
         self.total_assault_difficulty_names = [
             "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT"
@@ -296,6 +299,18 @@ class Baas_thread:
             self.logger.warning("Screenshot capture returned None; keeping previous frame.")
             return
         self.latest_img_array = img
+
+    def get_canonical_frame(self):
+        """Return a per-frame cached canonical 1280x720 view of ``latest_img_array``."""
+        img = self.latest_img_array
+        if img is None:
+            return None
+        if img is self._canonical_img_src and self._canonical_img_720p is not None:
+            return self._canonical_img_720p
+        canonical = resolution.to_canonical_720p(img)
+        self._canonical_img_src = img
+        self._canonical_img_720p = canonical
+        return canonical
 
     def check_resolution(self):
         resolution.check_resolution(self)

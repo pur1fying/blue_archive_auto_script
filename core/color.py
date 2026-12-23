@@ -4,6 +4,7 @@ import time
 import typing
 from typing import TYPE_CHECKING
 
+import cv2
 import numpy as np
 
 if TYPE_CHECKING:
@@ -215,3 +216,63 @@ def create_rgb_feature(self, name, pos_list, rgb_list):
 def remove_rgb_feature(self, name):
     if name in self.rgb_feature:
         del self.rgb_feature[name]
+
+
+def _slice_area(img: np.ndarray, area: tuple[int, int, int, int]) -> np.ndarray:
+    x1, y1, x2, y2 = area
+    return img[y1:y2, x1:x2]
+
+
+def region_mean_bgr(img: np.ndarray, area: tuple[int, int, int, int]) -> tuple[float, float, float]:
+    """Return mean ``(B, G, R)`` intensity over ``area=(x1, y1, x2, y2)``."""
+    patch = _slice_area(img, area)
+    if patch.size == 0:
+        return (0.0, 0.0, 0.0)
+    mb, mg, mr = patch.mean(axis=(0, 1))
+    return (float(mb), float(mg), float(mr))
+
+
+def region_gray_stats(img: np.ndarray, area: tuple[int, int, int, int]) -> tuple[float, float]:
+    """Return ``(mean, std)`` grayscale intensity over ``area=(x1, y1, x2, y2)``."""
+    patch = _slice_area(img, area)
+    if patch.size == 0:
+        return (0.0, 0.0)
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+    return (float(gray.mean()), float(gray.std()))
+
+
+def region_rgb_ratio(
+    img: np.ndarray,
+    area: tuple[int, int, int, int],
+    rgb_range: tuple[int, int, int, int, int, int],
+) -> float:
+    """Return fraction ``[0..1]`` of pixels in ``area`` inside ``(r_min, r_max, g_min, g_max, b_min, b_max)``."""
+    patch = _slice_area(img, area)
+    if patch.size == 0:
+        return 0.0
+    r_min, r_max, g_min, g_max, b_min, b_max = rgb_range
+    mask = (
+        (patch[:, :, 2] >= r_min) & (patch[:, :, 2] <= r_max)
+        & (patch[:, :, 1] >= g_min) & (patch[:, :, 1] <= g_max)
+        & (patch[:, :, 0] >= b_min) & (patch[:, :, 0] <= b_max)
+    )
+    return float(mask.mean())
+
+
+def region_hsv_ratio(
+    img: np.ndarray,
+    area: tuple[int, int, int, int],
+    hsv_range: tuple[int, int, int, int, int, int],
+) -> float:
+    """Return fraction ``[0..1]`` of pixels in ``area`` inside ``(h_min, h_max, s_min, s_max, v_min, v_max)``."""
+    patch = _slice_area(img, area)
+    if patch.size == 0:
+        return 0.0
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    h_min, h_max, s_min, s_max, v_min, v_max = hsv_range
+    mask = (
+        (hsv[:, :, 0] >= h_min) & (hsv[:, :, 0] <= h_max)
+        & (hsv[:, :, 1] >= s_min) & (hsv[:, :, 1] <= s_max)
+        & (hsv[:, :, 2] >= v_min) & (hsv[:, :, 2] <= v_max)
+    )
+    return float(mask.mean())
