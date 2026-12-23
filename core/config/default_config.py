@@ -447,6 +447,7 @@ DEFAULT_CONFIG = """
         ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"],
+        ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"]
     ],
     "purchase_lesson_ticket_times": "0",
@@ -3538,7 +3539,8 @@ STATIC_DEFAULT_CONFIG = '''
           "百鬼夜行中心",
           "D.U.白鸟区",
           "山海经中央特区",
-          "春叶原"
+          "春叶原",
+          "狂猎综合艺术地区"
           ],
       "Global_en-us": [
           "Schale Office",
