@@ -771,7 +771,7 @@ def give_up_current_fight(self):
     )
 
 
-def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_order=None) -> str:
+def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False) -> str:
     """Challenge level_idx with up to 4 squads in relay; returns win/lose/no_ticket/not_found."""
     difficulties = _get_difficulties(self)
     if not (0 <= level_idx < len(difficulties)):
@@ -779,10 +779,9 @@ def fight_difficulty(self, level_idx: int, enter_pos=None, practice=False, team_
     diff_name = difficulties[level_idx]
     self.logger.info(f"Start Total Assault fight: {diff_name}" + (" (practice)" if practice else ""))
 
-    teams = list(team_order) if team_order else [1, 2, 3, 4]
     ongoing_btn = _SERVER_UI[_get_server(self)]["ongoing_btn"]
     attempted = False
-    for step, team_id in enumerate(teams):
+    for step, team_id in enumerate((1, 2, 3, 4)):
         if attempted:
             btn_pos = ongoing_btn
         else:
@@ -923,17 +922,11 @@ def _load_options(self, difficulties: list) -> dict:
         return idx, fb
 
     try:
-        reserve = int(getattr(cfg, "totalForceFightReserveTickets", 1))
+        reserve = int(getattr(cfg, "totalForceFightReserveTickets", 3))
         reserve = -1 if reserve < 0 else reserve
     except (TypeError, ValueError):
-        self.logger.warning("Invalid totalForceFightReserveTickets, fallback to 1")
-        reserve = 1
-
-    try:
-        pref = int(getattr(cfg, "totalForceFightFormation", "1"))
-        pref = pref if pref in (1, 2, 3, 4) else 1
-    except (TypeError, ValueError):
-        pref = 1
+        self.logger.warning("Invalid totalForceFightReserveTickets, fallback to 3")
+        reserve = 3
 
     auto_idx, auto_name = _diff("totalForceFightDifficulty", 0)
     manual_idx, manual_name = _diff("totalForceFightManualDifficulty", min(5, max(0, len(difficulties) - 1)))
@@ -945,9 +938,6 @@ def _load_options(self, difficulties: list) -> dict:
         "reserve": reserve,
         "acc_reward": _flag("totalForceFightCollectAccumulatedReward", True),
         "season_reward": _flag("totalForceFightCollectSeasonReward", True),
-        "auto_fight": _flag("totalForceFightAutoFight", True),
-        "enable_sweep": _flag("totalForceFightEnableSweep", True),
-        "team_order": [pref] + [i for i in (1, 2, 3, 4) if i != pref],
     }
 
 
@@ -1020,9 +1010,9 @@ def _handle_off_season(self, collect_season_reward: bool, now=None) -> bool:
     return True
 
 
-def _run_battle_progression(self, start_idx: int, start_pos, auto_idx: int, fight_reserve: int, team_order: list, tickets: int) -> tuple:
+def _run_battle_progression(self, start_idx: int, start_pos, auto_idx: int, fight_reserve: int, tickets: int) -> tuple:
     """Fight start_idx, then climb toward auto_idx on win or downgrade toward NORMAL on defeat; returns (max_cleared, tickets)."""
-    res = fight_difficulty(self, start_idx, enter_pos=start_pos, practice=PRACTICE_ONLY, team_order=team_order)
+    res = fight_difficulty(self, start_idx, enter_pos=start_pos, practice=PRACTICE_ONLY)
     if res == "win":
         max_cleared, pri = start_idx, start_idx
         while not PRACTICE_ONLY and pri < auto_idx and self.flag_run:
@@ -1030,7 +1020,7 @@ def _run_battle_progression(self, start_idx: int, start_pos, auto_idx: int, figh
             if _avail_tickets(tickets, fight_reserve) <= 0:
                 break
             pri += 1
-            res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
+            res = fight_difficulty(self, pri, enter_pos=None, practice=False)
             if res == "win":
                 max_cleared = pri
             else:
@@ -1049,7 +1039,7 @@ def _run_battle_progression(self, start_idx: int, start_pos, auto_idx: int, figh
             if _avail_tickets(tickets, fight_reserve) <= 0:
                 break
             pri -= 1
-            res = fight_difficulty(self, pri, enter_pos=None, practice=False, team_order=team_order)
+            res = fight_difficulty(self, pri, enter_pos=None, practice=False)
             if res == "win":
                 return pri, tickets
             if res == "lose":
@@ -1068,8 +1058,7 @@ def implement(self) -> bool:
     self.logger.info(
         f"Total Assault start [{_get_server(self)}] mode={opt['mode']}, auto_diff={opt['auto_name']}, "
         f"manual_diff={opt['manual_name']}, reserve={opt['reserve']}, unfinished={opt['unfinished']}, "
-        f"acc_reward={opt['acc_reward']}, season_reward={opt['season_reward']}, "
-        f"team_order={opt['team_order']}, auto_fight={opt['auto_fight']}, sweep={opt['enable_sweep']}"
+        f"acc_reward={opt['acc_reward']}, season_reward={opt['season_reward']}"
         + (", PRACTICE_ONLY" if PRACTICE_ONLY else "")
     )
 
@@ -1129,7 +1118,7 @@ def implement(self) -> bool:
         if manual_idx < len(difficulties) - 1 and highest_idx > manual_idx:
             # Target manual tier cleared this season: lift reserve and sweep it first if unlocked today.
             self.logger.info(f"Manual target [{opt['manual_name']}] cleared (unlocked [{difficulties[highest_idx]}]); clearing all tickets")
-            if opt["enable_sweep"] and not PRACTICE_ONLY and tickets > 0:
+            if not PRACTICE_ONLY and tickets > 0:
                 swept_manual, tickets = _sweep_remaining(self, manual_idx, 0, initial_tickets=tickets)
                 if swept_manual and tickets <= 0:
                     return _finish()
@@ -1151,10 +1140,7 @@ def implement(self) -> bool:
             self.logger.warning("No unlocked Total Assault difficulty found")
             return _finish()
 
-    if opt["auto_fight"]:
-        max_sweepable, tickets = _run_battle_progression(self, pri, pos, auto_idx, fight_reserve, opt["team_order"], tickets)
-    else:
-        max_sweepable = pri
-    if opt["enable_sweep"] and not PRACTICE_ONLY and max_sweepable >= 0 and _avail_tickets(tickets, sweep_reserve) > 0:
+    max_sweepable, tickets = _run_battle_progression(self, pri, pos, auto_idx, fight_reserve, tickets)
+    if not PRACTICE_ONLY and max_sweepable >= 0 and _avail_tickets(tickets, sweep_reserve) > 0:
         _sweep_remaining(self, max_sweepable, sweep_reserve)
     return _finish()
