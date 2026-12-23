@@ -392,7 +392,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (4/8)\n\n- 已修 CN 演习/行动点与 5 服活动回顾；Global 总力战已提交 `25b596a09` + `3541dff3c`（54+5 模板，共 67 张 PNG）\n- 待补 TW/KO 剩余结算/0 票/休赛期及 JP 缺口、制约/弹窗与尺寸偏差\n- `feat/auto-formation`（`18af7aacc..aa512dcd9`）完成 `core/matcher/` 精简批量/`±6 px` 扩窗、14 份零偏差标定、`develop_tools.icon_matcher` CLI 与 2026-12-19 89 图盲测入库 HF（`895cdca`，`823/823` 可用房 100%）",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (5/9)\n\n- 已修 CN 演习/行动点与 5 服活动回顾；Global 总力战已提交 `25b596a09` + `3541dff3c`（54+5 模板，共 67 张 PNG）\n- 待补 TW/KO 剩余结算/0 票/休赛期及 JP 缺口、制约/弹窗与尺寸偏差\n- `feat/auto-formation`（`18af7aacc..ca9ceb8e2`）完成 `core/matcher/` 精简批量/零偏差标定/HF 盲测（`895cdca`），并合入学生练度全量扫描、Canonical 720p 双视图与 5 服 15 张 `student/` 模板（`54058ba99`，TW 145/145 + JP 215/215 100% 映射）",
       "x": 556,
       "y": 5040,
       "width": 360,
