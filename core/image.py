@@ -3,6 +3,7 @@ from statistics import median
 import cv2
 import numpy as np
 from core import color, position
+from core.device import resolution
 from core.utils import merge_nearby_coordinates
 
 
@@ -19,16 +20,34 @@ def img_cut(img, area):
     return img[area[1]:area[3], area[0]:area[2]]
 
 
+def canonical_frame(baas_or_img):
+    """Return a canonical 1280x720 BGR frame from a ``Baas_thread`` (cached) or ndarray."""
+    if hasattr(baas_or_img, "get_canonical_frame"):
+        return baas_or_img.get_canonical_frame()
+    if hasattr(baas_or_img, "latest_img_array"):
+        return resolution.to_canonical_720p(baas_or_img.latest_img_array)
+    return resolution.to_canonical_720p(baas_or_img)
+
+
+def region_diff(img_a, img_b, area):
+    """Return mean per-channel abs pixel difference of ``area=(x1, y1, x2, y2)`` between two 720p frames."""
+    return color.calcTotalRGBMeanABSDiff(img_cut(img_a, area), img_cut(img_b, area))
+
+
 def compare_image(self, name, threshold=0.8, rgb_diff=20):
     if name not in position.image_dic[self.identifier]:  # template image not found
         return False
     area = position.get_area(self.identifier, name)
     template_img = position.image_dic[self.identifier][name]
-    ss_img = screenshot_cut(self, area)
+    if hasattr(self, "get_canonical_frame"):
+        ss_img = img_cut(self.get_canonical_frame(), area)
+    else:
+        ss_img = screenshot_cut(self, area)
     if type(rgb_diff) is int:
         if not compare_image_rgb(template_img, ss_img, rgb_diff=rgb_diff):
             return False
-    ss_img = cv2.resize(ss_img, (template_img.shape[1], template_img.shape[0]), interpolation=cv2.INTER_AREA)
+    if ss_img.shape[:2] != template_img.shape[:2]:
+        ss_img = cv2.resize(ss_img, (template_img.shape[1], template_img.shape[0]), interpolation=cv2.INTER_AREA)
     # ss_img and template_img have the same size, similarity is a float
     similarity = cv2.matchTemplate(ss_img, template_img, cv2.TM_CCOEFF_NORMED)[0][0]
     return similarity > threshold
@@ -232,7 +251,11 @@ def get_image_all_appear_position(
 
 def resize_ss_image(self, area, interpolation=cv2.INTER_AREA):
     # resize screenshot to template image size(720 * 1280) according to ratio
+    if interpolation == cv2.INTER_AREA and hasattr(self, "get_canonical_frame"):
+        return img_cut(self.get_canonical_frame(), area)
     ss_img = screenshot_cut(self, area)
+    if self.ratio == 1.0:
+        return ss_img
     tar_size = (int(ss_img.shape[1] / self.ratio), int(ss_img.shape[0] / self.ratio))
     return cv2.resize(ss_img, tar_size, interpolation=interpolation)
 
