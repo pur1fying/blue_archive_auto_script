@@ -1427,14 +1427,14 @@ STATIC_DEFAULT_CONFIG = '''
             "Broken-Nebra-Sky-Disk",
             "Damaged-Nebra-Sky-Disk",
             "Intact-Nebra-Sky-Disk",
-            "Phasitos-Disc-Piece",
+            "Phaistos-Disc-Piece",
             "Broken-Phaistos-Disc",
             "Damaged-Phaistos-Disc",
             "Intact-Phaistos-Disc",
-            "Wolfsegg-Iron-ore",
-            "Wolfsegg-steel",
-            "Low-Purity-Wolfsegg-steel",
-            "High-Purity-Wolfsegg-steel",
+            "Wolfsegg-Iron-Ore",
+            "Wolfsegg-Steel",
+            "Low-Purity-Wolfsegg-Steel",
+            "High-Purity-Wolfsegg-Steel",
             "Nimrud-Lens-Piece",
             "Broken-Nimrud-Lens",
             "Damaged-Nimrud-Lens",
@@ -1444,12 +1444,12 @@ STATIC_DEFAULT_CONFIG = '''
             "Mandrake-Juice",
             "Mandrake-Extract",
             "Rohonc-Codex-Page",
-            "Broken-Rohonc-Codex",
+            "Damaged-Rohonc-Codex",
             "Annotated-Rohonc-Codex",
             "Intact-Rohonc-Codex",
             "Aether-Dust",
             "Aether-Piece",
-            "Aether-Shared",
+            "Aether-Shard",
             "Aether-Essence",
             "Antikythera-Mechanism-Piece",
             "Broken-Antikythera-Mechanism",
@@ -1501,7 +1501,7 @@ STATIC_DEFAULT_CONFIG = '''
             "Intact-Istanbul-Rocket",
             "Winnipesaukee-Stone-Piece",
             "Broken-Winnipesaukee-Stone",
-            "Damage-Winnipesaukee-Stone",
+            "Damaged-Winnipesaukee-Stone",
             "Intact-Winnipesaukee-Stone"
           ],
           "Disk": [
@@ -1600,14 +1600,14 @@ STATIC_DEFAULT_CONFIG = '''
             "Broken-Nebra-Sky-Disk",
             "Damaged-Nebra-Sky-Disk",
             "Intact-Nebra-Sky-Disk",
-            "Phasitos-Disc-Piece",
+            "Phaistos-Disc-Piece",
             "Broken-Phaistos-Disc",
             "Damaged-Phaistos-Disc",
             "Intact-Phaistos-Disc",
-            "Wolfsegg-Iron-ore",
-            "Wolfsegg-steel",
-            "Low-Purity-Wolfsegg-steel",
-            "High-Purity-Wolfsegg-steel",
+            "Wolfsegg-Iron-Ore",
+            "Wolfsegg-Steel",
+            "Low-Purity-Wolfsegg-Steel",
+            "High-Purity-Wolfsegg-Steel",
             "Nimrud-Lens-Piece",
             "Broken-Nimrud-Lens",
             "Damaged-Nimrud-Lens",
@@ -1617,12 +1617,12 @@ STATIC_DEFAULT_CONFIG = '''
             "Mandrake-Juice",
             "Mandrake-Extract",
             "Rohonc-Codex-Page",
-            "Broken-Rohonc-Codex",
+            "Damaged-Rohonc-Codex",
             "Annotated-Rohonc-Codex",
             "Intact-Rohonc-Codex",
             "Aether-Dust",
             "Aether-Piece",
-            "Aether-Shared",
+            "Aether-Shard",
             "Aether-Essence",
             "Antikythera-Mechanism-Piece",
             "Broken-Antikythera-Mechanism",
@@ -1674,7 +1674,7 @@ STATIC_DEFAULT_CONFIG = '''
             "Intact-Istanbul-Rocket",
             "Winnipesaukee-Stone-Piece",
             "Broken-Winnipesaukee-Stone",
-            "Damage-Winnipesaukee-Stone",
+            "Damaged-Winnipesaukee-Stone",
             "Intact-Winnipesaukee-Stone",
             "Physical-Education-Workbook",
             "Shooting-Workbook",
@@ -1776,14 +1776,14 @@ STATIC_DEFAULT_CONFIG = '''
             "Broken-Nebra-Sky-Disk",
             "Damaged-Nebra-Sky-Disk",
             "Intact-Nebra-Sky-Disk",
-            "Phasitos-Disc-Piece",
+            "Phaistos-Disc-Piece",
             "Broken-Phaistos-Disc",
             "Damaged-Phaistos-Disc",
             "Intact-Phaistos-Disc",
-            "Wolfsegg-Iron-ore",
-            "Wolfsegg-steel",
-            "Low-Purity-Wolfsegg-steel",
-            "High-Purity-Wolfsegg-steel",
+            "Wolfsegg-Iron-Ore",
+            "Wolfsegg-Steel",
+            "Low-Purity-Wolfsegg-Steel",
+            "High-Purity-Wolfsegg-Steel",
             "Nimrud-Lens-Piece",
             "Broken-Nimrud-Lens",
             "Damaged-Nimrud-Lens",
@@ -1793,12 +1793,12 @@ STATIC_DEFAULT_CONFIG = '''
             "Mandrake-Juice",
             "Mandrake-Extract",
             "Rohonc-Codex-Page",
-            "Broken-Rohonc-Codex",
+            "Damaged-Rohonc-Codex",
             "Annotated-Rohonc-Codex",
             "Intact-Rohonc-Codex",
             "Aether-Dust",
             "Aether-Piece",
-            "Aether-Shared",
+            "Aether-Shard",
             "Aether-Essence",
             "Antikythera-Mechanism-Piece",
             "Broken-Antikythera-Mechanism",
@@ -1850,7 +1850,7 @@ STATIC_DEFAULT_CONFIG = '''
             "Intact-Istanbul-Rocket",
             "Winnipesaukee-Stone-Piece",
             "Broken-Winnipesaukee-Stone",
-            "Damage-Winnipesaukee-Stone",
+            "Damaged-Winnipesaukee-Stone",
             "Intact-Winnipesaukee-Stone",
             "Physical-Education-Workbook",
             "Shooting-Workbook",
@@ -2166,7 +2166,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Phasitos-Disc-Piece": {
+      "Phaistos-Disc-Piece": {
         "weight": 1,
         "availability": {
           "phase1": false,
@@ -2202,7 +2202,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Wolfsegg-Iron-ore": {
+      "Wolfsegg-Iron-Ore": {
         "weight": 1,
         "availability": {
           "phase1": false,
@@ -2211,7 +2211,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Wolfsegg-steel": {
+      "Wolfsegg-Steel": {
         "weight": 2,
         "availability": {
           "phase1": false,
@@ -2220,7 +2220,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Low-Purity-Wolfsegg-steel": {
+      "Low-Purity-Wolfsegg-Steel": {
         "weight": 4,
         "availability": {
           "phase1": false,
@@ -2229,7 +2229,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "High-Purity-Wolfsegg-steel": {
+      "High-Purity-Wolfsegg-Steel": {
         "weight": 10,
         "availability": {
           "phase1": false,
@@ -2319,7 +2319,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Broken-Rohonc-Codex": {
+      "Damaged-Rohonc-Codex": {
         "weight": 2,
         "availability": {
           "phase1": false,
@@ -2364,7 +2364,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Aether-Shared": {
+      "Aether-Shard": {
         "weight": 4,
         "availability": {
           "phase1": false,
@@ -2832,7 +2832,7 @@ STATIC_DEFAULT_CONFIG = '''
         },
         "material_type": "Material"
       },
-      "Damage-Winnipesaukee-Stone": {
+      "Damaged-Winnipesaukee-Stone": {
         "weight": 4,
         "availability": {
           "phase1": false,

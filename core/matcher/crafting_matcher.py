@@ -49,8 +49,8 @@ def match_crafting_slot_at_bar(
     """Match a crafting card given ``module.create.get_item_position()`` bar top-left.
 
     Returns ``(legacy_key, MatchResult)`` where ``legacy_key`` matches BAAS
-    ``static_config.create_material_information`` (including historical typos)
-    for all 157 legacy materials, or a hyphenated English name for newer active
+    ``static_config.create_material_information`` hyphenated SchaleDB names
+    for all 157 configured materials, or a hyphenated English name for newer active
     materials (Highlander/Wildhunt/Odyssey notes/Blu-rays and crafting materials).
     """
     frame_720 = ensure_720p(frame)

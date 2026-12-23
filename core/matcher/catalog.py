@@ -22,23 +22,6 @@ from core.matcher.mask_standards import build_static_masks, load_mask_png
 
 ASSETS_ROOT = Path(__file__).resolve().parents[2] / "src" / "assets" / "icon_matcher"
 
-# Legacy BAAS static_config.create_material_information spellings (typos and
-# lowercase casing quirks) mapped to canonical SchaleDB item UIDs so
-# default_config / static_config stay untouched for frontend sync.
-LEGACY_CRAFTING_KEY_OVERRIDES: dict[str, str] = {
-    "Phasitos-Disc-Piece": "item:110",
-    "Broken-Rohonc-Codex": "item:151",
-    "Aether-Shared": "item:162",
-    "Damage-Winnipesaukee-Stone": "item:292",
-    "Wolfsegg-Iron-ore": "item:120",
-    "Wolfsegg-steel": "item:121",
-    "Low-Purity-Wolfsegg-steel": "item:122",
-    "High-Purity-Wolfsegg-steel": "item:123",
-}
-UID_TO_LEGACY_CRAFTING_KEY_OVERRIDE: dict[str, str] = {
-    v: k for k, v in LEGACY_CRAFTING_KEY_OVERRIDES.items()
-}
-
 _DUAL_FORM_STYLE_HINTS: dict[str, tuple[int | None, str | None]] = {
     "1": (0, None),
     "1号": (0, None),
@@ -171,12 +154,11 @@ class IconCatalog:
             self.material_by_uid[uid] = entry
             en_name = str(entry.get("en_name") or "")
             # BAAS keeps spaces inside parenthetical school names such as "(Red Winter)".
-            default_legacy_key = re.sub(
+            legacy_key = re.sub(
                 r"\s+(?![^()]*\))",
                 "-",
                 en_name,
             )
-            legacy_key = UID_TO_LEGACY_CRAFTING_KEY_OVERRIDE.get(uid) or default_legacy_key
             self.legacy_key_by_uid[uid] = legacy_key
             self.uid_by_legacy_key[legacy_key] = uid
             for field in ("en_name", "cn_name", "jp_name", "tw_name", "kr_name"):
@@ -185,10 +167,6 @@ class IconCatalog:
                     nk = normalize_lookup_key(str(val))
                     if nk and nk not in self._material_norm_index:
                         self._material_norm_index[nk] = uid
-
-        for legacy_key, uid in LEGACY_CRAFTING_KEY_OVERRIDES.items():
-            self.uid_by_legacy_key[legacy_key] = uid
-            self._material_norm_index[normalize_lookup_key(legacy_key)] = uid
 
     def canonical_student_uid(self, uid: str) -> str:
         """Return the alias-collapsed canonical student UID (for portrait matching)."""

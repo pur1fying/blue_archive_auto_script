@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from core.config.config_set import ConfigSet
+from core.config.default_config import STATIC_DEFAULT_CONFIG
 from core.matcher import (
     ASSETS_ROOT,
     AmbiguousDualFormError,
@@ -61,8 +61,8 @@ def test_static_mask_dimensions_and_counts():
 
 
 def test_catalog_covers_all_legacy_crafting_keys():
-    ConfigSet._init_static_config()
-    legacy_keys = set(ConfigSet.static_config.create_material_information.keys())
+    static_cfg = json.loads(STATIC_DEFAULT_CONFIG)
+    legacy_keys = set(static_cfg["create_material_information"].keys())
     assert len(legacy_keys) == 157
 
     cat = IconCatalog()
@@ -78,11 +78,15 @@ def test_catalog_covers_all_legacy_crafting_keys():
             assert cat.to_legacy_crafting_key(uid) == key
     assert missing == []
 
-    # Verify all 4 historical typos map cleanly.
-    assert cat.to_legacy_crafting_key("item:110") == "Phasitos-Disc-Piece"
-    assert cat.to_legacy_crafting_key("item:151") == "Broken-Rohonc-Codex"
-    assert cat.to_legacy_crafting_key("item:162") == "Aether-Shared"
-    assert cat.to_legacy_crafting_key("item:292") == "Damage-Winnipesaukee-Stone"
+    # Verify standardized SchaleDB hyphenated names map cleanly without override tables.
+    assert cat.to_legacy_crafting_key("item:110") == "Phaistos-Disc-Piece"
+    assert cat.to_legacy_crafting_key("item:151") == "Damaged-Rohonc-Codex"
+    assert cat.to_legacy_crafting_key("item:162") == "Aether-Shard"
+    assert cat.to_legacy_crafting_key("item:292") == "Damaged-Winnipesaukee-Stone"
+    assert cat.to_legacy_crafting_key("item:120") == "Wolfsegg-Iron-Ore"
+    assert cat.to_legacy_crafting_key("item:121") == "Wolfsegg-Steel"
+    assert cat.to_legacy_crafting_key("item:122") == "Low-Purity-Wolfsegg-Steel"
+    assert cat.to_legacy_crafting_key("item:123") == "High-Purity-Wolfsegg-Steel"
 
 
 def test_catalog_dual_form_resolution_and_ambiguity():
