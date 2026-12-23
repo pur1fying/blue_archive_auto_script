@@ -3,7 +3,7 @@ id: py-total-assault-cpp-runner
 title: 总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步
 lane: BAAS Python 后端
 repo: blue_archive_auto_script
-branch: total-assault-auto-sweep / total-assault-auto-fight
+branch: master / total-assault-auto-fight
 owner: pur1fy
 phase: STAGE 2 · 模块实现与端侧适配
 status: in_progress
@@ -23,7 +23,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- **已有进展（Windows `total-assault-auto-sweep` worktree @ `5b2f339a5`，已合并最新 `master` `3fafd8080`，本地待合流 `master`）**：`c45e91127`..`5b2f339a5` 已完成 Python 原生总力战全链路重构、5 服实机验证、配置精简与跨模块复用重构；`master` 上目前仍为旧禁用态，尚未合流。
+- **已有进展（Python 原生自动总力战已合流本地 `master` 并 `pull origin/master` @ `5ada05c47`，待 push）**：`total-assault-auto-sweep`（`c45e91127`..`5b2f339a5`）已完整合入 `master`（`Ref #668`、`Ref Kiramei/baas-tauri#244`），并已向 `Kiramei/baas-tauri` 提交 GUI 适配 Issue [#244](https://github.com/Kiramei/baas-tauri/issues/244)（同步文档已提交至 `baas-tauri` `pur1fy_dev` @ `7c56ebd`）。
 - **2026-12-19 ~ 2026-12-23 实机验收与重构收口（`D:\github\blue_archive_auto_script-total-assault-native`）**：
   - `25b596a09` + `3541dff3c`：修复 Global 实机布局、`_LOCALE_UI`、语言无关 `_has_unusable_banner()`、2 按钮全灭 `(772,659)`、Global `19:00 UTC` 日切与 60 天防误读上限，并补齐 54+5 张三语无损实截模板（`264/264 PASS`、EN 冒烟 `7/7`、KO 1 票实打通关与三语扫荡/`+`/领奖/不可用编队实机通过）。
   - `ba468be74`（Ref #668）：完成国际服完整 6 票推进 E2E（`6/6 → 0/6`，`567.18s`，`HARD→VERYHARD→HARDCORE` 连胜 → `EXTREME` 4 队接力战败放弃 → 保留奖励 → `HARDCORE x2` 扫荡 → 累计奖励领取），补齐三语 `inadequate-ticket`（`1.0000`）、校验 CN & 重裁 EN `use-ticket-notice-insurance`（`1.0000`）并移除废弃 `strategy-info`（5 服共 121 张 PNG 全部尺寸对齐）。另完成 CN 累计点数领奖与双向页签切换实机验收（`5.42s`，幂等 `2.22s`），以及国际服休赛期三语核验 + 排名奖励实领 + 跨年调度至 `2027-01-12 15:00` 实机验收（`22.22s`，幂等 `17.07s`）。

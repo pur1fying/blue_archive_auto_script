@@ -176,7 +176,7 @@
     {
       "id": "node-py-total-assault-cpp-runner",
       "type": "text",
-      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep`（`5b2f339a5`）完成 5 服实机推进/领奖/跨年休赛期验收、7 项配置精简（默认留 3 票）与 `master` 合并\n- 已抽 `core/season_schedule.py`（统一总力战与制约）、日志对齐与 4 项性能优化（`tests/core` 83/83）；待合流 `master`、补 `cpp_workflow` 与 Runner",
+      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- Python 原生自动总力战（7 项配置默认留 3 票、`core/season_schedule.py`、日志与 4 项性能优化、5 服实机验收）已合入本地 `master`（`5ada05c47`，`tests/core` 83/83，待 push）\n- 前端 GUI 适配已提 `Kiramei/baas-tauri#244`；剩余 `cpp_workflow` 配置与 `BAAS_APP` Runner",
       "x": 556,
       "y": 1752,
       "width": 360,
@@ -324,7 +324,7 @@
     {
       "id": "node-baas-wiki-autofight-updater-docs",
       "type": "text",
-      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (3/6)\n\n- 已提交 BAAS_APP CLI 中英规范与共享图标匹配/自动编队参考页（`dba7801`，`icon-matcher.mdx` + 7 图，`223/223` 构建通过）\n- 待合流 dev、补双 SHA 文档并迁移 14 篇旧轴文档",
+      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (3/6)\n\n- 已提交中英 BAAS_APP CLI、图标匹配参考页（`dba7801`）与精简 7 项总力战 `combat.mdx`（`pur1fy_dev` @ `7c56ebd`，Ref #244）\n- 待合流 `dev`、补双 SHA 文档并迁移 14 篇旧轴文档",
       "x": 1056,
       "y": 3396,
       "width": 360,
