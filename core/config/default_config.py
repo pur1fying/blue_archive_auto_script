@@ -376,7 +376,20 @@ DEFAULT_CONFIG = """
     "createTime": "3",
     "last_refresh_config_time": "0",
     "alreadyCreateTime": "0",
+    "totalForceFightMode": "manual_only",
     "totalForceFightDifficulty": "NORMAL",
+    "totalForceFightManualDifficulty": "INSANE",
+    "totalForceFightReserveTickets": 3,
+    "totalForceFightUnfinishedAction": "pause",
+    "totalForceFightCollectAccumulatedReward": true,
+    "totalForceFightCollectSeasonReward": true,
+    "total_assault": {
+        "open": "",
+        "start_time": -1,
+        "end_time": -1,
+        "rank_reward_claim_time": -1,
+        "next_open_time": -1
+    },
     "hardPriority": "1-1-1",
     "unfinished_hard_tasks": [],
     "mainlinePriority": "5-1-1",
@@ -3624,9 +3637,9 @@ STATIC_DEFAULT_CONFIG = '''
         "日服": "com.yostarjp.bluearchive.MxUnityPlayerActivity"
     },
     "total_assault_difficulties": {
-        "CN": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE"],
-        "Global": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT" ],
-        "JP": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME" , "INSANE", "TORMENT" ]
+        "CN": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT", "LUNATIC" ],
+        "Global": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT", "LUNATIC" ],
+        "JP": [ "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT", "LUNATIC" ]
     },
     "hard_task_student_material" : [
         ["1-1", "优香"] , ["1-2", "铃美"] , ["1-3", "芹香"] ,

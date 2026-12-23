@@ -144,7 +144,7 @@ To build your own package with PyInstaller, see [`deploy/installer`](deploy/inst
 | 🎯 | **Joint Firing Drill** | Uses all tickets while a drill is active. |
 | 📖 | **Stories** | Clears main, group and mini stories in one go. |
 | 🎉 | **Events** | Clears event stories, missions, challenges and tile maps, kept up to date for three regional servers. |
-| 🏆 | **Total Assault** | Ticket clearing and rewards are [currently disabled](module/total_assault.py#L9-L11). High-score auto-battle lives in [BAAS_Cpp](https://github.com/pur1fying/BAAS_Cpp) and is being integrated. |
+| 🏆 | **Total Assault** | Supports `manual_only`, `auto`, and `manual_high` ticket-reserving progression, sweeping, accumulated/rank reward collection, and cross-season scheduling across CN/JP/Global ([module/total_assault.py](module/total_assault.py)). High-score auto-battle lives in [BAAS_Cpp](https://github.com/pur1fying/BAAS_Cpp) and is being integrated. |
 
 > [!NOTE]
 > BAAS works with any 16:9 emulator resolution, not just 1280 × 720. On slower hardware, lower the screenshot frequency and give tasks more time. Scheduling supports a fixed daily reset time and custom run intervals.

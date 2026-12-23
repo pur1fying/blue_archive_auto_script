@@ -29,7 +29,14 @@ class Config:
     createTime: str
     last_refresh_config_time: str
     alreadyCreateTime: str
+    totalForceFightMode: str
     totalForceFightDifficulty: str
+    totalForceFightManualDifficulty: str
+    totalForceFightReserveTickets: int
+    totalForceFightUnfinishedAction: str
+    totalForceFightCollectAccumulatedReward: bool
+    totalForceFightCollectSeasonReward: bool
+    total_assault: dict
     hardPriority: str
     unfinished_hard_tasks: list
     mainlinePriority: str
