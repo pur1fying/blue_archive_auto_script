@@ -86,6 +86,26 @@ def mission_label(value: str) -> tuple[int, int] | None:
     return int(match[1]), 6 if match[2] == 'A' else int(match[2])
 
 
+def _push_activity_missions(baas) -> bool:
+    from core import picture
+    from module.activities import activity_utils
+    from .automation import _activity_supported
+
+    require(picture.match_any_img_feature(baas, activity_utils.MISSION_TAB_IMAGES),
+            'UNSUPPORTED_PAGE', 'Select the Quest tab on the activity page before takeover.')
+    _activity_supported(baas, 'activity_mission')
+    try:
+        data = activity_utils.get_stage_data(baas)
+    except (OSError, ValueError):
+        raise PluginError('UNSUPPORTED_ACTIVITY', 'This activity has no readable mission data.') from None
+    missions = data.get('mission') if isinstance(data, dict) else None
+    require(isinstance(missions, list) and 0 < len(missions) <= 100
+            and all(attr in ('burst', 'pierce', 'mystic', 'shock') for attr in missions)
+            and isinstance(data.get('total_story'), int),
+            'UNSUPPORTED_ACTIVITY', 'This activity has no supported mission route.')
+    return activity_utils.explore_missions_from_list(baas, data)
+
+
 def push_current_stage(baas) -> bool:
     from core import image, picture
     from module.explore_tasks.explore_task import need_fight, extract_first_team, set_explore_task_mode
@@ -95,8 +115,10 @@ def push_current_stage(baas) -> bool:
     empty_pages = 0
     # Establish the page identity before clicking a label or an entry button.
     page = picture.co_detect(baas, rgb_ends=['event_normal', 'event_hard'],
-                             img_ends=['normal_task_task-info', 'normal_task_formation-menu'],
+                             img_ends=['normal_task_task-info', 'normal_task_formation-menu', 'activity_menu'],
                              time_out=8)
+    if page == 'activity_menu':
+        return _push_activity_missions(baas)
     if page == 'normal_task_formation-menu':
         require(baas.config.choose_team_method == 'order', 'TEAM_PLAN_REQUIRED',
                 'For an existing formation screen, select the current team in profile settings before takeover.')
@@ -104,7 +126,7 @@ def push_current_stage(baas) -> bool:
         to_normal_event(baas, True)
         return True
     require(page in {'event_normal', 'event_hard'}, 'UNSUPPORTED_PAGE',
-            'Open the normal or hard mission list before takeover. Use the activity actions for activity pages.')
+            'Open a normal or hard mission list or the activity Quest tab before takeover.')
     normal = page == 'event_normal'
     navigate = to_normal_event if normal else to_hard_event
     for _ in range(60):

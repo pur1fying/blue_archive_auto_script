@@ -431,7 +431,7 @@
     {
       "id": "node-py-rolling-events-maintenance",
       "type": "text",
-      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
+      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/4)\n\n- 已支持当前活动 Quest 列表接管\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
       "x": 1056,
       "y": 5040,
       "width": 360,
