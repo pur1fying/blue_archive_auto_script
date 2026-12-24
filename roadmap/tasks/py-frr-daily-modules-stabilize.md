@@ -21,7 +21,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- [#629](https://github.com/pur1fying/blue_archive_auto_script/issues/629) 在国服日程「春叶原」后追加「狂猎综合艺术地区」，补齐第 12 行默认等级，保留原有地点编号和执行次数。离线验证官服、B 服均显示 12 行，旧配置可保存并重载新地点的次数和等级。
+- [#629](https://github.com/pur1fying/blue_archive_auto_script/issues/629) 在国服日程「春叶原」后追加「狂猎综合艺术地区」，补齐第 12 行默认等级，保留原有地点编号和执行次数。离线验证官服、B 服均显示 12 行，旧配置可保存并重载新地点的次数和等级。MuMu B 服实测狂猎未解锁时，春叶原翻页回到沙勒业务区，脚本跳过狂猎后仍能进入沙勒生活区。未消耗日程券。
 - [PR #663](https://github.com/pur1fying/blue_archive_auto_script/pull/663) 新增国服「有即将结束的活动。」通知首句模板（避开动态活动图标，Ref #529/#591）；返回大厅与任务一次性弹窗流程均点击右上角关闭按钮 `(925, 119)`，已通过 ADB 实截 3 帧及 Issue #591 原图多分辨率（1440p/1080p/900p/720p）回放验证。
 - [PR #673](https://github.com/pur1fying/blue_archive_auto_script/pull/673) 在任务模块内共用详情关闭坐标。国服 Android 原生截图中，活动奖励标题的闪光会短暂遮住取色点。仅在该路径使用完整标题模板补判。[客户端 #227](https://github.com/Kiramei/baas-tauri/pull/227) 已移除对应注入。MuMu 实测可从 29 区进入 27-5 详情，六个日程区域未复现九格全未知，未调整通用颜色范围或日程判定。
 
@@ -34,7 +34,7 @@ tags:
 - [x] 建立 `tests/core/test_{activity_mission_challenge,final_restriction_rls,global_main_page_popups,jp_main_page_popups,lobby_and_bus_coords}.py` 核心回归套件
 - [x] 在任务模块内共用切换难度时的详情关闭坐标，补判国服 Android 活动奖励标题被闪光遮挡的画面
 - [x] 在国服返回大厅和任务启动时识别并关闭即将结束的活动通知（PR #663，Ref #529/#591）
-- [x] 在国服日程预设中补充「狂猎综合艺术地区」及默认等级（Ref #629）
+- [x] 在国服日程预设中补充「狂猎综合艺术地区」及默认等级，跳过未解锁的地点（Ref #629）
 
 ## 关联节点
 

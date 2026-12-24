@@ -48,6 +48,8 @@ def implement(self):
         times = self.lesson_times[k]
         self.logger.info("Begin schedule in [" + region_name[k] + "]")
         cur_num = to_lesson_region(self, tar_num, cur_num)
+        if cur_num != tar_num:
+            continue
         for j in range(0, times):
             to_all_locations(self, True)
             res = [get_lesson_each_region_status(self), get_lesson_relationship_counts(self)]
@@ -98,17 +100,16 @@ def to_lesson_region(self, tar_num, cur_num=0):
     region_name = self.static_config.lesson_region_name[self.identifier]
     to_select_location(self, True)
     while cur_num != tar_num and self.flag_run:
+        if not isinstance(cur_num, int):
+            self.logger.warning("Cannot confirm the current lesson region.")
+            return cur_num
         self.logger.info("now in page [ " + region_name[cur_num] + " ]")
-        if cur_num > tar_num:
-            res = switch_lesson_region_page(self, to_left_page=True, cur_num=cur_num)
-        else:
-            res = switch_lesson_region_page(self, to_left_page=False, cur_num=cur_num)
-        get_lesson_region_num(self)
-        if res != 'NOT FOUND':
-            cur_num = res
-        else:
-            self.logger.warning("fail to find region name, use last region name")
-            cur_num = tar_num
+        next_num = switch_lesson_region_page(self, to_left_page=cur_num > tar_num, cur_num=cur_num)
+        # Locked regions are skipped, including when the carousel wraps around.
+        if not isinstance(next_num, int) or not min(cur_num, tar_num) <= next_num <= max(cur_num, tar_num):
+            self.logger.warning("Cannot reach lesson region [ " + region_name[tar_num] + " ], skipping.")
+            return next_num
+        cur_num = next_num
     self.logger.info("Reach lesson page [ " + region_name[cur_num] + " ]")
     return cur_num
 
@@ -536,7 +537,9 @@ def invite_favor_student(self):
             if len(_set) == 0:
                 break
             region, lesson_id = next(iter(_set))
-            to_lesson_region(self, region, start_num)
+            cur_num = to_lesson_region(self, region, cur_num)
+            if cur_num != region:
+                break
             to_all_locations(self, True)
             t = execute_lesson(self, lesson_id)
             if t == "inadequate_ticket":
