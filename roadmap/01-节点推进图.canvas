@@ -382,7 +382,7 @@
     {
       "id": "node-py-frr-daily-modules-stabilize",
       "type": "text",
-      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (6/6)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、狂猎日程预设与锁定跳过、活动挑战与多服弹窗适配（含国服活动结束提醒）\n- 共用任务详情关闭坐标并补判国服 Android 活动奖励标题",
+      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (7/7)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、狂猎日程预设与锁定跳过、活动挑战与多服新版弹窗适配（含国服活动结束提醒）\n- 共用任务详情关闭坐标并补判国服 Android 活动奖励标题\n- 认证信息超时通知确认后交由 solve 重启重试 / 回大厅原地确认（Issue #685）",
       "x": 56,
       "y": 5040,
       "width": 360,
@@ -431,7 +431,7 @@
     {
       "id": "node-py-rolling-events-maintenance",
       "type": "text",
-      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
+      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/4)\n\n- 已支持当前活动 Quest 列表接管\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
       "x": 1056,
       "y": 5040,
       "width": 360,
