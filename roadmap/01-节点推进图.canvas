@@ -402,7 +402,7 @@
     {
       "id": "node-py-open-pr-daily-bugfixes",
       "type": "text",
-      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (4/7)\n\n- 已合入 PR #675（macOS `adb` 兜底/OCR 权限/31B SHM，`1594f41d3`）；国际服 news 全 DPI（`2180fe8a9`）、制造（`9f5d1a4c4`）与缺券模板（`85e06b418`）已落 `master`\n- 商店目录快照已提交 `a1ad115e9`（`module/shop/*` 旧补 0 已回退）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
+      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (5/8)\n\n- Android 国际服语言与超时恢复已在 MuMu 验证（#241）\n- 已合入 PR #675（macOS `adb` 兜底/OCR 权限/31B SHM，`1594f41d3`）；国际服 news 全 DPI（`2180fe8a9`）、制造（`9f5d1a4c4`）与缺券模板（`85e06b418`）已落 `master`。商店目录快照已提交 `a1ad115e9`（`module/shop/*` 旧补 0 已回退）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
       "x": 556,
       "y": 5308,
       "width": 360,
