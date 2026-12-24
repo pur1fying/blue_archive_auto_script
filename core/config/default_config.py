@@ -425,6 +425,7 @@ DEFAULT_CONFIG = """
     "screenshot_method" : "uiautomator2",
     "adbIP": "127.0.0.1",
     "adbPort": "5555",
+    "lesson_region_catalog": [],
     "lesson_times": [
         1,
         1,

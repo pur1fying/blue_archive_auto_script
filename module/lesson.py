@@ -4,19 +4,16 @@ import time
 import cv2
 
 from core import color, picture, image
+from core.config.lesson import refresh_lesson_settings
 from core.geometry.parallelogram import Parallelogram
 from core.image import resize_ss_image, check_geometry_pixels
 from core.utils import build_possible_string_dict_and_length, most_similar_string, purchase_ticket_times_to_int
 
 
 def implement(self):
+    if not refresh_lesson_settings(self):
+        return True
     self.update_screenshot_array()
-    # for i in range(0, 9):
-    #     print(check_region_availability(self, i))
-    # cv2.imshow("test", self.latest_img_array)
-    # cv2.waitKey(0)
-    #
-    # exit(0)
     self.to_main_page()
     self.lesson_times = self.config.lesson_times
     region_name = self.static_config.lesson_region_name[self.identifier].copy()
@@ -99,10 +96,12 @@ def pre_process_lesson_name(self, name):
 def to_lesson_region(self, tar_num, cur_num=0):
     region_name = self.static_config.lesson_region_name[self.identifier]
     to_select_location(self, True)
-    while cur_num != tar_num and self.flag_run:
+    if not isinstance(cur_num, int):
+        cur_num = get_lesson_region_num(self)
         if not isinstance(cur_num, int):
             self.logger.warning("Cannot confirm the current lesson region.")
             return cur_num
+    while cur_num != tar_num and self.flag_run:
         self.logger.info("now in page [ " + region_name[cur_num] + " ]")
         next_num = switch_lesson_region_page(self, to_left_page=cur_num > tar_num, cur_num=cur_num)
         # Locked regions are skipped, including when the carousel wraps around.
@@ -467,6 +466,8 @@ def invite_favor_student(self):
         return
     to_select_location(self, True)
     start_num = get_lesson_region_num(self)
+    if not isinstance(start_num, int):
+        return
     cur_num = start_num
     tar_stu = favorStudentList[0]
     self.logger.info("Target Student : [ " + tar_stu + " ]")
@@ -524,7 +525,7 @@ def invite_favor_student(self):
                     return True
         to_select_location(self, True)
         cur_num = switch_lesson_region_page(self, to_left_page=False, cur_num=cur_num)
-        if cur_num == start_num:  # checked a round
+        if not isinstance(cur_num, int) or cur_num == start_num:
             break
     for student in favorStudentList[1:]:
         self.logger.info("Target Student : " + student)
