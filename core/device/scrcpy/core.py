@@ -235,8 +235,8 @@ class Client:
         """
         Stop listening (both threaded and blocked)
         """
-        self.alive = False
         with self._frame_cond:
+            self.alive = False
             self._frame_cond.notify_all()
         if self.__server_stream is not None:
             try:
@@ -290,6 +290,7 @@ class Client:
                         raise e
         finally:
             with self._frame_cond:
+                self.alive = False
                 self._frame_cond.notify_all()
 
     def add_listener(self, cls: str, listener: Callable[..., Any]) -> None:
