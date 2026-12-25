@@ -260,10 +260,10 @@ class Client:
         """
         Core loop for video parsing
         """
-        from av.codec import CodecContext
-        from av.error import InvalidDataError
-        codec = CodecContext.create("h264", "r")
         try:
+            from av.codec import CodecContext
+            from av.error import InvalidDataError
+            codec = CodecContext.create("h264", "r")
             while self.alive:
                 try:
                     raw_h264 = self.__video_socket.recv(0x10000)
