@@ -3,6 +3,7 @@ from PyQt5.QtGui import QIntValidator
 from PyQt5.QtWidgets import QWidget, QHBoxLayout, QLabel, QVBoxLayout, QGridLayout
 from qfluentwidgets import LineEdit, PushButton
 
+from core.config.lesson import lesson_needs_review
 from gui.util import notification
 
 
@@ -92,15 +93,15 @@ class Layout(QWidget):
         self.__init_layouts()
 
     def check_config_validation(self):
-        if len(self.priority_list) != len(self.lesson_names):
-            self.priority_list = [1] * len(self.lesson_names)
-            self.config.set('lesson_times', self.priority_list)
-        if len(self.needed_levels) != len(self.lesson_names):
-            temp = []
-            for _ in range(len(self.lesson_names)):
-                temp.append(self.item_levels)
-            self.needed_levels = temp
-            self.config.set('lesson_each_region_object_priority', self.needed_levels)
+        # Preserve the migration snapshot. Opening the legacy panel must never
+        # rewrite counts or assign old rows to the new catalog.
+        snapshot = self.config.get('lesson_region_catalog')
+        if lesson_needs_review(snapshot, self.priority_list, self.needed_levels, self.lesson_names):
+            self.setEnabled(False)
+            self.lesson_names = []
+            if (isinstance(snapshot, list) and all(isinstance(name, str) for name in snapshot)
+                    and not lesson_needs_review(snapshot, self.priority_list, self.needed_levels, snapshot)):
+                self.lesson_names = snapshot
 
     def Slot_for_accept_favor_student(self):
         res = self.lesson_favorStudent_LineEdit.text().split('>')

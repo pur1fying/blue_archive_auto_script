@@ -5,6 +5,7 @@ import sys
 from adbutils import adb
 from adbutils.errors import AdbTimeout, AdbError
 
+from core.device.adb_path import ensure_adb_path
 from core.exception import RequestHumanTakeOver
 from core.utils import android_u2_serial, is_android_runtime
 
@@ -69,6 +70,7 @@ class Connection:
                 self.adbPort = str(self.adbPort)
             self.serial = self.adbIP + ":" + self.adbPort
             self.set_serial(self.serial)
+        ensure_adb_path()
         self.check_serial()
         self.detect_device()
         self.adb_connect()
@@ -242,6 +244,7 @@ class Connection:
 
     @staticmethod
     def list_devices():
+        ensure_adb_path()
         return adb.list()
 
     def adb_shell_bytes(self, command, stream=False):
@@ -417,10 +420,14 @@ class Connection:
 
     def close_current_app(self, pkg_name=None):
         self.logger.info("Close Current App")
-        d = adb.device(self.serial)
         if pkg_name is None:
             pkg_name = self.get_current_package()
-        d.app_stop(pkg_name)
+        if self.is_android_runtime:
+            if not pkg_name or pkg_name != self.package:
+                raise RequestHumanTakeOver("Refusing to stop an app other than the configured game.")
+            self.Baas_thread.u2.app_stop(pkg_name)
+            return
+        adb.device(self.serial).app_stop(pkg_name)
 
     def is_android_device(self):
         return self._is_android_device

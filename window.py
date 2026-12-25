@@ -19,6 +19,7 @@ from qfluentwidgets import FluentIcon as FIF, FluentTranslator, SplashScreen, MS
 from qfluentwidgets import (SubtitleLabel, isDarkTheme, setFont)
 
 from core.config import default_config
+from core.config.lesson import initialize_lesson_catalog, lesson_catalog
 from gui.components.dialog_panel import CreateSettingMessageBox
 from gui.fragments.process import ProcessFragment
 from gui.fragments.readme import ReadMeWindow
@@ -58,9 +59,6 @@ def update_config_reserve_old(config_old, config_new):  # 保留旧配置原有�
     for key in config_new:
         if key not in config_old:
             config_old[key] = config_new[key]
-    key = "lesson_each_region_object_priority"
-    if len(config_old.get(key, [])) < len(config_new.get(key, [])):
-        config_old[key].extend(config_new[key][len(config_old[key]):])
     dels = []
     for key in config_old:
         if key not in config_new:
@@ -105,6 +103,8 @@ def check_and_update_user_config(dir_path='./default_config'):
         with open(path, 'r', encoding='utf-8') as f:
             data = json.load(f)
         data = update_config_reserve_old(data, json.loads(default_config.DEFAULT_CONFIG))
+        regions = json.loads(default_config.STATIC_DEFAULT_CONFIG)["lesson_region_name"]
+        initialize_lesson_catalog(data, lesson_catalog(regions, ConfigSet.get_server_mode(data["server"])))
         with open(path, 'w', encoding='utf-8') as f:
             f.write(json.dumps(data, ensure_ascii=False, indent=2))
     except Exception:
