@@ -11,7 +11,7 @@ priority: P1
 ready: false
 deps:
   - "[[py-5server-templates-audit]]"
-updated: 2026-12-24
+updated: 2026-12-26
 tags:
   - baas-roadmap
   - p1
@@ -20,6 +20,8 @@ tags:
 # 社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理
 
 ## 当前上下文与卡点
+
+- [PR #678](https://github.com/pur1fying/blue_archive_auto_script/pull/678)（MiohalationM）改用条件变量等待视频帧，macOS SHM 空闲时阻塞等待。流退出时清除存活标记并唤醒截图线程（`5e9fe6967`），同样处理解码器初始化失败（`e10ea97b2`）。Redmi K30 验证连续截图、停止、断流和注入解码异常，另在本地模拟初始化失败。macOS SHM 原生测试 10/10 通过。
 
 - [Kiramei/baas-tauri#241](https://github.com/Kiramei/baas-tauri/issues/241) 在本地分支 `fix/android-global-language-241` 修复（后端 `bc0f0392f`，客户端 `9786653a`）。Android 通过 Shizuku 读取游戏 `DeviceOption`，按配置档支持手动选择语言。MuMu 使用 0.0.14.post2 和 0.0.15 的 APK 适配代码验证。国际服安装包实读英文，隔离测试包验证繁中、韩文、英文与超时重启。繁中邮箱模板回放命中 `mail_menu`，尚未在荣耀手机上跑完整收件任务。
 
@@ -34,6 +36,7 @@ tags:
 
 ## 子任务清单
 
+- [x] 复核 #678 的 macOS SHM 唤醒与 scrcpy 截图等待，修复解码器初始化失败时的阻塞。
 - [x] 修复 Android 国际服语言检测与超时恢复，验证配置档语言选择（Kiramei/baas-tauri#241）
 - [ ] 复核并合入 `pr/642`（CN 免费体力礼包售罄防死循环 + `hoard_sources.py` 同步）
 - [x] 完成国际服 Android 全 DPI `main_page_news` 多尺度 `home` 适配并提交 `master`（`2180fe8a9`，替代单一 DPI 的 `pr/631` 与 `pr/649`）
