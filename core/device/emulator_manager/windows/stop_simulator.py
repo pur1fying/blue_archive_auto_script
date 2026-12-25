@@ -1,11 +1,7 @@
-import subprocess
 from .mumu_manager_api import mumu_control_api_backend
 from .bluestacks_module import find_display_name, read_registry_key
-from .device_config import load_data
 from .simulator_native import process_native_api,get_pid_by_cmdline
-
-def stop_simulator_uuid(uuid):
-    return subprocess.Popen(load_data(uuid)['latest_command_line']) # type: ignore
+from .ldplayer_manager_api import ldplayer_control_api_backend
 
 def bst_read_registry_key(region):
     key_path = f"SOFTWARE\\BlueStacks_nxt{region}"
@@ -38,3 +34,7 @@ def stop_simulator_classic(simulator_type, multi_instance=None):
         if multi_instance == None:
             multi_instance = 0
         mumu_control_api_backend(simulator_type, multi_instance, 'stop') # type: ignore
+    if simulator_type == "leidian":
+        if multi_instance is None:
+            multi_instance = 0
+        ldplayer_control_api_backend(multi_instance, "stop")

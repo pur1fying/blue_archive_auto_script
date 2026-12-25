@@ -2,11 +2,7 @@ import subprocess
 from .get_adb_address import get_simulator_port
 from .mumu_manager_api import mumu_control_api_backend
 from .bluestacks_module import find_display_name, read_registry_key
-from .device_config import load_data
-
-
-def start_simulator_uuid(uuid):
-    return subprocess.Popen(load_data(uuid)['latest_command_line'])
+from .ldplayer_manager_api import ldplayer_control_api_backend
 
 
 def start_simulator_classic(simulator_type : str, multi_instance=None , return_status=False):
@@ -51,3 +47,13 @@ def start_simulator_classic(simulator_type : str, multi_instance=None , return_s
         else:
             mumu_control_api_backend(simulator_type, multi_instance, 'start')
             return get_simulator_port(simulator_type, multi_instance)
+    if simulator_type == "leidian":
+        if multi_instance is None:
+            multi_instance = 0
+        if return_status:
+            ldplayer_control_api_backend(multi_instance, "start")
+            return [
+                ldplayer_control_api_backend(multi_instance, "get_launch_status"),
+                get_simulator_port(simulator_type, multi_instance),
+            ]
+        return ldplayer_control_api_backend(multi_instance, "start")
