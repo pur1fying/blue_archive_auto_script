@@ -12,7 +12,7 @@ ready: false
 deps:
   - "[[py-test-harness-ocr-catalog]]"
   - "[[py-workflows-api-events]]"
-updated: 2026-12-24
+updated: 2026-12-26
 tags:
   - baas-roadmap
   - p1
@@ -26,10 +26,13 @@ tags:
 - **高频迭代现状**：近期持续合入社区与核心适配：`bdbc5dd68` PR #650（Global `DiveIntoOcean`, `GIT GUO`）、`d43847438` PR #628（CN `ForWhomTheArtIsFor...`, `Ericz`）、`e44ee820d` PR #615（JP `ForWhomTheArtIsFor...`, `sk1lyn3`）；2026-12-18 工作区已完成国服本期「魔法少女 Heavy Caliber ～埃拉的野心与正义的资格～」（复用 `JP_2025_10_22`，2026-12-17 ~ 2026-12-31，故事 10 关 / 任务 12 关）`enter1/2/3` 无损实截与 `current_game_activity.CN` 切换，实机零消耗验收 `enter1/2/3` 全部命中进入 `activity_menu`；并补回 CN 单部队剧情编组无问号标题模板 `activity_unit-formation`（`src/images/CN/activity/common/unit-formation.png`，`(105, 7, 199, 38)`），修复 `7afdcb80a9b` 将 `activity_formation` 改为 `编组 ?` 后活动剧情单部队编组界面卡住的问题（`JP_2025_10_22` 已合入 `origin/master` `6fdd20924` 并于 `910a19160` 同步至本地 `master`；`activity_unit-formation` 已本地提交 `894b3942d`，待推送）。当前进度 `max_region` = `CN:29 / Global:28 / JP:30`，`main_story_available_episodes` = `CN:1-9 / Global:1-12 / JP:1-12`。
 - **回归套件缺口**：`AGENTS.md` §7 提及的 `tests/service/`、`tests/core/test_task_retry.py`、`tests/core/ocr/` 在当前 `master` 上尚不存在（历史仅存于旧服务分支 `8c861fc24`），需结合 [[py-workflows-api-events]] 一并补齐使文档内测试命令全量可跑通。
 
+- **国服活动入口核对**（基于 `0c8d5ad2`，关联 #549）：MuMu 实机大厅轮播在 6.72 秒内匹配当期图标和横幅，测试在点击前停止。上期、混合与单入口回放均跳过。两处同时保留旧活动时仍需核对开放时间。
+
 ## 子任务清单
 
 - [x] 维持 `activity_utils.py` 统一活动框架与 CN/JP/Global 周期活动/主线/区域常态更新（最新 `bdbc5dd68` #650）
 - [x] 接管已选中的活动 Quest 列表，复用现有的星级、挑战与体力检查（Kiramei/baas-tauri#243）
+- [x] 国服通用活动流程从大厅进入前核对图标和横幅，25 秒内未能确认则跳过
 - [ ] 随游戏版本迭代跟进 CN 主线 Ep10–12、各服新区域与周期活动适配及三语模板同步
 - [ ] 补齐 `master` 上的 `tests/service/`（含工作流 API/传输层/Android overlay 契约回归）与 `tests/core/ocr/` 单元测试，使 `AGENTS.md` §7 测试命令全量可运行
 
