@@ -4,13 +4,16 @@ import time
 import typing
 from typing import TYPE_CHECKING
 
-from core import color, image
+from core import color, image, position
 from core.color import match_rgb_feature
 from core.exception import RequestHumanTakeOver, FunctionCallTimeout, PackageIncorrect
 from module.main_story import set_acc_and_auto
 
 if TYPE_CHECKING:
     from core.Baas_thread import Baas_thread
+
+AUTH_TIMEOUT_NOTICE_FEATURE = 'main_page_auth-timeout-notice'
+AUTH_TIMEOUT_NOTICE_CLICK = (640, 504)
 
 
 def co_detect(
@@ -27,7 +30,8 @@ def co_detect(
     pop_ups_rgb_reactions: dict = None,
     pop_ups_img_reactions: dict = None,
     time_out=600,
-    check_pkg_interval=20
+    check_pkg_interval=20,
+    recover_on_auth_timeout=True
 ):
     """
         Detects specific RGB or image features on the screen and performs actions based on the detection.
@@ -47,6 +51,9 @@ def co_detect(
             pop_ups_img_reactions (dict, optional): Possible image features for pop-ups and their corresponding click positions.
             time_out (int, optional): Timeout(second(s)) for the detection process.
             check_pkg_interval (int, optional): Interval(second(s)) for checking the current package.
+            recover_on_auth_timeout (bool, optional): Whether to abort the current task for a solver retry
+                when the CN session-expired notice is shown. Disable it in lobby navigation so the notice
+                can be dismissed in place and the title screen can continue to the lobby.
 
         Raises:
             FunctionCallTimeout: If the detection process times out.
@@ -94,6 +101,17 @@ def co_detect(
 
         # loading check
         color.wait_loading(self)
+
+        # The CN session-expired notice covers any page. Recovering the task
+        # is only safe when the caller does not need the current page kept;
+        # lobby navigation disables this and dismisses the notice in place.
+        if (recover_on_auth_timeout
+                and self.server == 'CN'
+                and AUTH_TIMEOUT_NOTICE_FEATURE in position.image_dic.get(getattr(self, 'identifier', None), {})
+                and match_img_feature(self, AUTH_TIMEOUT_NOTICE_FEATURE)):
+            self.logger.warning("Authentication timeout notice detected, confirming and restarting the task.")
+            self.click(*AUTH_TIMEOUT_NOTICE_CLICK)
+            raise FunctionCallTimeout("CN authentication timeout notice detected.")
 
         # exit the stage if any end feature is matched
         for rgb_feature in rgb_ends:

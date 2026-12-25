@@ -426,6 +426,7 @@ DEFAULT_CONFIG = """
     "screenshot_method" : "uiautomator2",
     "adbIP": "127.0.0.1",
     "adbPort": "5555",
+    "lesson_region_catalog": [],
     "lesson_times": [
         1,
         1,
@@ -438,6 +439,7 @@ DEFAULT_CONFIG = """
     "lesson_favorStudent": ["Aris (Maid)", "Aris"],
     "lesson_relationship_first": false,
     "lesson_each_region_object_priority": [
+        ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"],
         ["primary","normal","advanced","superior"],
@@ -3539,7 +3541,8 @@ STATIC_DEFAULT_CONFIG = '''
           "百鬼夜行中心",
           "D.U.白鸟区",
           "山海经中央特区",
-          "春叶原"
+          "春叶原",
+          "狂猎综合艺术地区"
           ],
       "Global_en-us": [
           "Schale Office",

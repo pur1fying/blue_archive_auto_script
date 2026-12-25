@@ -75,6 +75,7 @@ class Config:
     screenshot_method: str
     adbIP: str
     adbPort: str
+    lesson_region_catalog: list
     lesson_times: list
     lesson_enableInviteFavorStudent: bool
     lesson_favorStudent: list
