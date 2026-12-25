@@ -1,7 +1,7 @@
 prefix = "activity"
 path = "activity/ThePromiseOfTheSummerSky"
 x_y_range = {
-    'enter1': (1180, 180, 1202, 200),
-    'enter2': (96, 140, 116, 150),
+    'enter1': (1170, 166, 1215, 210),
+    'enter2': (74, 147, 130, 174),
     'enter3': (176, 519, 265, 564),
 }

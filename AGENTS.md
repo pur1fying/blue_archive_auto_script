@@ -20,6 +20,19 @@
 - **OCR 与 `cpp自动战斗` 目录解耦**：历史 `BAAS_ocr_server` 保留在 `core/ocr/baas_ocr_client/bin`（Android 走 `bin-android/`）不动，与 `environment/baas_cpp` 彻底分离，避免更新 `BAAS_Cpp` 时破坏日常 OCR。
 - **独立 WebUI 仓**：`baas-auto-fight-webui`（`../baas-auto-fight-webui`）仅留已有实现供迁移参考，后续前端功能统一在 `baas-tauri` 的 `pur1fy_dev` 开发。
 
+### BAAS_APP 与 CLI 组织
+
+`BAAS_Cpp` 的桌面包提供单一无头可执行文件 `BAAS_APP`，语法为 `BAAS_APP <command> [subcommand] [options] [arguments]`。
+
+| 命令 | 职责 |
+| --- | --- |
+| `version`、`info` | 查询构建身份、协议能力和资源 |
+| `check`、`fight` | 分别用于离线校验轴和连接设备执行单次战斗 |
+| `ocr run`、`ocr test`、`ocr serve` | 单图识别、模型自检、常驻 OCR 服务 |
+| `mcp` | 显式工作区内的轴编写服务，不启动战斗 |
+
+宿主接入见 `baas-tauri` 的 `docs/content/docs/zh/reference/baas-app-cli.mdx`。新调用使用显式子命令，先以 `info --json` 核对能力与实际资源。分别读取 stdout 结果和 stderr 诊断，按命令解释退出码。`check` 退出 `2` 仍须读取 JSON 报告，`fight --event-stream stdout` 结合终态事件、取消记录与退出码判断结果。旧 `--mcp` 不能作为认证失败后的回退。
+
 ---
 
 ## 2. 权威开发文档指引
@@ -31,6 +44,7 @@
 | `backend-development.mdx` | 后端规范（venv、`ServiceContext`、`ConfigSession`、`Scheduler`、`Baas_thread`、`co_detect`、无主动 `sleep`、英文注释、dataclass 生成、pytest） |
 | `backend-repo-conventions.mdx` | 禁止提交根 `.gitignore`，本地忽略写 `.git/info/exclude` |
 | `cli-service.mdx` / `backend-service.mdx` | `main.service.py`、`service.app:app`、CLI 参数与 HTTP/WS/Pipe/SHM 4 逻辑通道 |
+| `baas-app-cli.mdx` | BAAS_APP 命令树、参数与帮助、标准流、退出码、受管进程与兼容性验收 |
 | `auto-fight-dev.mdx` | 截图方式、模板匹配、OCR 服务、新增图标/头像 UI 标定 Debug 报告规范与自动战斗开发 |
 | `cpp-architecture.mdx` | `BAAS_Cpp` 四层架构、Execution Context 模式、无状态算子、RAII/并发与 Workflow Core 规范 |
 | `plugin-api.mdx` / `plugin-v1-spec.mdx` | Plugin API v1 清单（`plugin.json`）、存储（`plugins.json`）、5 内置插件与配额 |
