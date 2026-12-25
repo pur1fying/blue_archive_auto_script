@@ -408,20 +408,18 @@ class NemuClient:
 
     @staticmethod
     def get_possible_mumu_folder():
-        from core.device.emulator_manager import mumu_api_backend
         try:
-            path = mumu_api_backend("mumu", 0, operation="get_path")
-            return path
-        except Exception as e:
+            from core.device.emulator_manager.windows.mumu import MuMuInstance
+            return MuMuInstance.find_home("mumu")
+        except Exception:
             return None
 
     @staticmethod
     def get_possible_mumu_exe():
-        from core.device.emulator_manager import mumu_api_backend
         try:
-            path = mumu_api_backend("mumu", 0, operation="get_path")
-            return path
-        except Exception as e:
+            from core.device.emulator_manager.windows.mumu import MuMuInstance
+            return MuMuInstance.find_home("mumu")
+        except Exception:
             return None
 
 
