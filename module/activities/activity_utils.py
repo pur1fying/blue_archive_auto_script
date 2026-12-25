@@ -6,6 +6,12 @@ from core.image import compare_image
 from core.utils import is_android_native_capture
 from module.explore_tasks.task_utils import *
 
+MISSION_TAB_IMAGES = [
+    "activity_mission-chosen-0",
+    "activity_mission-chosen-1",
+    "activity_mission-chosen-2",
+]
+
 _SSS_STATE_LABELS = {
     "sss": "***",
     "pass": "**-",
@@ -129,11 +135,7 @@ def to_activity(self, region=None, skip_first_screenshot=False):
             "activity_story-chosen-0",
             "activity_story-chosen-1",
         ],
-        "mission": [
-            "activity_mission-chosen-0",
-            "activity_mission-chosen-1",
-            "activity_mission-chosen-2",
-        ],
+        "mission": MISSION_TAB_IMAGES,
         "challenge": [
             "activity_challenge-chosen-0",
             "activity_challenge-chosen-1",
@@ -340,15 +342,20 @@ def _is_activity_mission_complete(sss_state: str, challenge_state: int | str) ->
 
 def explore_activity_mission(self):
     self.stage_data = get_stage_data(self)
-    total_mission = len(self.stage_data["mission"])
-    if total_mission == 0:
+    if not self.stage_data["mission"]:
         self.logger.info("No activity mission configured.")
         return True
+    if not _open_activity_from_lobby(self, "mission"):
+        return True
+    return explore_missions_from_list(self, self.stage_data)
+
+
+def explore_missions_from_list(self, stage_data):
+    """Run the shared mission loop on an already selected activity Quest tab."""
+    total_mission = len(stage_data["mission"])
     mission_names = build_activity_task_name_list(total_mission)
     start_states: dict[int, tuple] = {}
     end_states: dict[int, tuple] = {}
-    if not _open_activity_from_lobby(self, "mission"):
-        return True
     last_target_task = 1
     attempted_tasks = set()
     try:
@@ -391,12 +398,12 @@ def explore_activity_mission(self):
                 break
 
             attempted_tasks.add(last_target_task)
-            res = start_mission(self, self.stage_data["mission"][last_target_task - 1])
+            res = start_mission(self, stage_data["mission"][last_target_task - 1])
             if res == "inadequate_ap":
                 self.logger.warning("inadequate ap")
                 break
             tar = "story"
-            if self.stage_data["total_story"] == 0:
+            if stage_data["total_story"] == 0:
                 tar = "challenge"
             to_activity(self, tar, True)
             to_activity(self, "mission", True)

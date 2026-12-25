@@ -6,6 +6,7 @@ import ctypes
 import errno
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import threading
@@ -133,6 +134,53 @@ class MacSharedMemoryTests(unittest.TestCase):
             child.stdout.close()
             if peer is not None:
                 peer.close()
+
+    def test_stop_unblocks_wake_event(self):
+        owner, peer = self.pair()
+        wake_event = peer.new_wake_event()
+        stopped = threading.Event()
+
+        def wait():
+            try:
+                peer.wait_for_wake(wake_event)
+            except ChannelClosed:
+                stopped.set()
+
+        thread = threading.Thread(target=wait, daemon=True)
+        thread.start()
+        peer.stop()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(stopped.is_set())
+
+    def test_legacy_peer_stop_word_without_sem_post_unblocks_reader(self):
+        owner, peer = self.pair()
+        stopped = threading.Event()
+
+        def read():
+            try:
+                peer.read_chunk("r2p")
+            except ChannelClosed:
+                stopped.set()
+
+        thread = threading.Thread(target=read, daemon=True)
+        thread.start()
+        # Simulate an older peer that only sets the shared stop word without posting r2p_used.
+        owner._view[36:40] = struct.pack("<I", 1)
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(stopped.is_set())
+
+    def test_failed_attach_cleanup_does_not_stop_active_session(self):
+        base = "baas-test-" + uuid.uuid4().hex
+        owner = SharedMemorySession.create(base)
+        self.addCleanup(owner.close)
+        # Remove one semaphore name so a partial attach succeeds on shm_open/mmap and then fails.
+        _LIBC.sem_unlink(object_name(base) + b"_pu")
+        with self.assertRaises(OSError):
+            SharedMemorySession(base)
+        self.assertEqual(struct.unpack("<I", owner._read(36, 4))[0], 0)
+        self.assertTrue(owner.write_chunk("r2p", b"still-alive"))
 
 
 if __name__ == "__main__":

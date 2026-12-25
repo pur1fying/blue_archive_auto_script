@@ -176,7 +176,7 @@
     {
       "id": "node-py-total-assault-cpp-runner",
       "type": "text",
-      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep` 已重写总力战三模式与调度 (`448709955`)\n- 待补 `cpp_workflow` 配置、`BAAS_APP` Runner 并合流 `master`",
+      "text": "### [[py-total-assault-cpp-runner|总力战三模式重构、BAAS_Cpp 自动战斗 Runner 与 default_config 契约同步]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (1/3)\n\n- `total-assault-auto-sweep` 已提交 Global 逻辑/54 张模板 (`25b596a09`) 与 1 票实机验证/5 张模板 (`3541dff3c`，共 67 张)\n- 待变基 `master`（2 冲突），补 `cpp_workflow` 配置与 `BAAS_APP` Runner",
       "x": 556,
       "y": 1752,
       "width": 360,
@@ -324,7 +324,7 @@
     {
       "id": "node-baas-wiki-autofight-updater-docs",
       "type": "text",
-      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (1/4)\n\n- 已补总力战/C++/模板红线/图标标定 Debug 规范与 `roadmap/` 中英文档，待合流 `dev`\n- 待补双 SHA 更新器文档并重写迁移 14 篇旧轴文档",
+      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (3/6)\n\n- 已提交 BAAS_APP CLI 中英规范与共享图标匹配/自动编队参考页（`dba7801`，`icon-matcher.mdx` + 7 图，`223/223` 构建通过）\n- 待合流 dev、补双 SHA 文档并迁移 14 篇旧轴文档",
       "x": 1056,
       "y": 3396,
       "width": 360,
@@ -382,7 +382,7 @@
     {
       "id": "node-py-frr-daily-modules-stabilize",
       "type": "text",
-      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (4/4)\n\n- 稳定 5 服制约解除决战跨赛季调度并补齐 937 行单测\n- 交付国服 Ep9 / Area 29、活动挑战与多服新版弹窗适配\n- 共用任务详情关闭坐标并补判国服 Android 活动奖励标题",
+      "text": "### [[py-frr-daily-modules-stabilize|制约解除决战 5 服稳定化、主线/常规关卡推进与多服弹窗适配]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 已完成 (8/8)\n\n- 稳定 5 服制约解除决战调度，交付国服 Ep9、29 区及活动挑战\n- 补齐狂猎日程，跳过锁定区域并保留配置供用户确认\n- 适配多服弹窗、国服活动奖励标题与结束提醒，恢复认证超时重试（#685）",
       "x": 56,
       "y": 5040,
       "width": 360,
@@ -392,7 +392,7 @@
     {
       "id": "node-py-5server-templates-audit",
       "type": "text",
-      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/6)\n\n- 已修 CN 演习左卡、补齐 5 服活动回顾锁关/切换模板与行动点弹窗坐标\n- 待补 Global 繁/韩总力战、制约/弹窗与尺寸偏差",
+      "text": "### [[py-5server-templates-audit|5 服实机图像模板补齐（总力战/制约/演习/弹窗）与 x_y_range 尺寸/命名对齐]]\n`P0` `@pur1fy` `blue_archive_auto_script` · 进行中 (4/8)\n\n- 已修 CN 演习/行动点与 5 服活动回顾；Global 总力战已提交 `25b596a09` + `3541dff3c`（54+5 模板，共 67 张 PNG）\n- 待补 TW/KO 剩余结算/0 票/休赛期及 JP 缺口、制约/弹窗与尺寸偏差\n- `feat/auto-formation`（`18af7aacc..aa512dcd9`）完成 `core/matcher/` 精简批量/`±6 px` 扩窗、14 份零偏差标定、`develop_tools.icon_matcher` CLI 与 2026-12-19 89 图盲测入库 HF（`895cdca`，`823/823` 可用房 100%）",
       "x": 556,
       "y": 5040,
       "width": 360,
@@ -402,7 +402,7 @@
     {
       "id": "node-py-open-pr-daily-bugfixes",
       "type": "text",
-      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/5)\n\n- 国际服 news 全 DPI 已提交 `2180fe8a9`；制造滑动/次数持久化/跨零点重置已提交 `9f5d1a4c4`（CN 实机 + 50/50）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
+      "text": "### [[py-open-pr-daily-bugfixes|社区待合入修复 PR 审阅收口（#631/#642）与仓库/工作树卫生清理]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (6/9)\n\n- Redmi K30 截图与 macOS SHM 唤醒已验证（#678），Android 国际服语言与超时恢复已在 MuMu 验证（#241）\n- 已合入 PR #675（macOS `adb` 兜底/OCR 权限/31B SHM，`1594f41d3`）；国际服 news 全 DPI（`2180fe8a9`）、制造（`9f5d1a4c4`）与缺券模板（`85e06b418`）已落 `master`。商店目录快照已提交 `a1ad115e9`（`module/shop/*` 旧补 0 已回退）\n- 待审阅合入 `pr/642`、社区 PR #665（普通关空清单重生成）并清理过期 worktree / 废弃分支",
       "x": 556,
       "y": 5308,
       "width": 360,
@@ -431,7 +431,7 @@
     {
       "id": "node-py-rolling-events-maintenance",
       "type": "text",
-      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (2/4)\n\n- 国服活动入口核对图标和横幅\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
+      "text": "### [[py-rolling-events-maintenance|5 服周期活动持续适配、主线/区域跟随与 tests/service 回归套件补齐]]\n`P1` `@pur1fy` `blue_archive_auto_script` · 进行中 (3/5)\n\n- 已支持当前活动 Quest 列表接管\n- 持续跟进 CN 主线 Ep10–12、新区域与 5 服周期活动\n- 补齐 `master` 上 `tests/service/` 与 `tests/core/ocr/` 回归",
       "x": 1056,
       "y": 5040,
       "width": 360,

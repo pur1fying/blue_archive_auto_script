@@ -1,14 +1,49 @@
 import os
+import re
 import cv2
 import sys
 import json
+import stat
 import time
 import shutil
+import hashlib
 import datetime
 import requests
 import subprocess
 
 from core.exception import SharedMemoryError, OcrInternalError
+
+_MACOS_SHM_NAME_MAX_BYTES = 30  # macOS PSHMNAMLEN is 31 bytes including leading '/'
+_SAFE_SHM_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def normalize_shared_memory_name(name: str) -> str:
+    """Return a POSIX-safe shared memory name within macOS PSHMNAMLEN on darwin."""
+    if sys.platform != "darwin":
+        return name
+    candidate = name.lstrip("/")
+    if (
+        candidate
+        and candidate not in (".", "..")
+        and len(candidate.encode("utf-8")) <= _MACOS_SHM_NAME_MAX_BYTES
+        and _SAFE_SHM_NAME_RE.match(candidate) is not None
+    ):
+        return candidate
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
+    return f"baas_{digest}"
+
+
+def _ensure_executable(path: str) -> None:
+    if sys.platform == "win32":
+        return
+    current_mode = os.stat(path).st_mode
+    extra_exec = stat.S_IXUSR
+    if current_mode & stat.S_IRGRP:
+        extra_exec |= stat.S_IXGRP
+    if current_mode & stat.S_IROTH:
+        extra_exec |= stat.S_IXOTH
+    if (current_mode & extra_exec) != extra_exec:
+        os.chmod(path, current_mode | extra_exec)
 
 try:
     from core.ipc_manager import SharedMemory
@@ -96,6 +131,7 @@ class BaasOcrClient:
                     shutil.rmtree(path)
 
     def create_shared_memory(self, name, size):
+        name = normalize_shared_memory_name(name)
         url = self.config.base_url + "/create_shared_memory"
         pass_name = "/" + name if sys.platform != "win32" else name
         data = {
@@ -108,6 +144,7 @@ class BaasOcrClient:
         return ret
 
     def release_shared_memory(self, name):
+        name = normalize_shared_memory_name(name)
         url = self.config.base_url + "/release_shared_memory"
         pass_name = "/" + name if sys.platform != "win32" else name
         data = {
@@ -130,9 +167,8 @@ class BaasOcrClient:
     def start_server(self):
         if self.server_process is not None:
             return
-        # chmod +x BAAS_ocr_server
-        if sys.platform == "linux":
-            subprocess.run(["chmod", "+x", self.exe_path])
+        # Ensure BAAS_ocr_server has execute permission on POSIX (Linux/macOS).
+        _ensure_executable(self.exe_path)
         try:
             self.server_process = subprocess.Popen(
                 self.exe_path,
@@ -373,6 +409,7 @@ class BaasOcrClient:
             shared_memory_name: str = ""
     ):
         if pass_method == 0:
+            shared_memory_name = normalize_shared_memory_name(shared_memory_name)
             col = origin_image.shape[1]
             row = origin_image.shape[0]
             size = col * row * 3
