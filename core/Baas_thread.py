@@ -443,16 +443,16 @@ class Baas_thread:
     def deal_with_func_call_timeout(self) -> bool:
         """Recover from a ``co_detect`` timeout by restarting the game."""
         self.logger.info("Handle function call timeout")
-        package = self.connection.get_current_package()
-        if package != self.package_name:
-            return self.deal_with_package_incorrect(package)
-        for _ in range(3):
+        try:
+            package = self.connection.get_current_package()
+            if package != self.package_name:
+                return self.deal_with_package_incorrect(package)
             self.logger.info("current app is target app, close the game and call task restart")
             self.connection.close_current_app(package)
-        try:
             func_dict['restart'](self)
             return True
-        except Exception:
+        except Exception as exc:
+            self.logger.error(f"Game restart after timeout failed: {exc}")
             return False
 
     def push_and_log_error_msg(self, title, message):

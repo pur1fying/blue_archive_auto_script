@@ -420,10 +420,14 @@ class Connection:
 
     def close_current_app(self, pkg_name=None):
         self.logger.info("Close Current App")
-        d = adb.device(self.serial)
         if pkg_name is None:
             pkg_name = self.get_current_package()
-        d.app_stop(pkg_name)
+        if self.is_android_runtime:
+            if not pkg_name or pkg_name != self.package:
+                raise RequestHumanTakeOver("Refusing to stop an app other than the configured game.")
+            self.Baas_thread.u2.app_stop(pkg_name)
+            return
+        adb.device(self.serial).app_stop(pkg_name)
 
     def is_android_device(self):
         return self._is_android_device

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 
 from core import utils
 
@@ -12,13 +13,17 @@ SUPPORTED_GLOBAL_LANGUAGES = {
 }
 
 
+def _device_option_language(options: dict) -> str:
+    """Map the game's language code to a supported OCR model and template set."""
+    code = options.get('Language') if isinstance(options, dict) else None
+    if isinstance(code, str) and code in SUPPORTED_GLOBAL_LANGUAGES:
+        return SUPPORTED_GLOBAL_LANGUAGES[code]
+    raise ValueError('Missing or unsupported Global DeviceOption language')
+
+
 def _read_device_option_language(path: str) -> str:
-    """Parse the Global server ``DeviceOption`` JSON file and return its OCR language."""
     with open(path, 'r', encoding='utf-8') as f:
-        game_lan = json.load(f)['Language']
-    if game_lan in SUPPORTED_GLOBAL_LANGUAGES:
-        return SUPPORTED_GLOBAL_LANGUAGES[game_lan]
-    raise Exception('Global Server Invalid Language : ' + game_lan + '.')
+        return _device_option_language(json.load(f))
 
 
 def _detect_host_language() -> str:
@@ -46,6 +51,30 @@ def _detect_global_adb_language(baas) -> str:
     return _read_device_option_language(dst)
 
 
+def _detect_embedded_global_language(baas) -> str:
+    """Use the profile override or read DeviceOption through the APK's local bridge."""
+    language = getattr(baas.config, 'android_global_ocr_language', 'auto')
+    if language in SUPPORTED_GLOBAL_LANGUAGES.values():
+        return language
+    override = os.getenv('BAAS_ANDROID_GLOBAL_OCR_LANGUAGE', '').strip().lower()
+    if override in SUPPORTED_GLOBAL_LANGUAGES.values():
+        return override
+
+    path = f'/sdcard/Android/data/{baas.package_name}/files/DeviceOption'
+    try:
+        output, status = baas.u2.shell('cat ' + shlex.quote(path), timeout=5)
+        if status != 0 or not isinstance(output, str):
+            raise OSError('DeviceOption read failed')
+        return _device_option_language(json.loads(output.lstrip('\ufeff')))
+    except (OSError, RuntimeError, ValueError) as exc:
+        # Never log the game's settings or the shell response.
+        baas.logger.warning(
+            f'Cannot detect Global language from DeviceOption ({type(exc).__name__}). '
+            'Using en-us. Check the Global game language in Scripts (android_global_ocr_language).'
+        )
+        return 'en-us'
+
+
 def detect_ocr_language(baas) -> None:
     """Populate ``baas.ocr_language`` based on platform, runtime, and game server."""
     if baas.server == 'CN' and baas.is_android_device:
@@ -56,11 +85,7 @@ def detect_ocr_language(baas) -> None:
         if not baas.is_android_device:
             baas.ocr_language = _detect_host_language()
         elif utils.is_android_runtime():
-            language = os.getenv('BAAS_ANDROID_GLOBAL_OCR_LANGUAGE', 'en-us')
-            baas.logger.warning(
-                'Android embedded mode cannot pull DeviceOption through adb; use ' + language
-            )
-            baas.ocr_language = language
+            baas.ocr_language = _detect_embedded_global_language(baas)
         else:
             baas.ocr_language = _detect_global_adb_language(baas)
     else:
