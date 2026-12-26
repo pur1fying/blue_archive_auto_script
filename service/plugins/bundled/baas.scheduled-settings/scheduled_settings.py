@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, time as dtime, timezone
 from pathlib import Path
 
 def _find_baas_root(start):
@@ -52,6 +52,59 @@ MONTHLY_OFF = {
     "changes": {"rewarded_task_times": "2,2,2", "scrimmage_times": "2,2,2"},
     "events": {"rewarded_task": True, "scrimmage": False},
 }
+
+# Customisable monthly on/off values (defaults = the previous fixed values).
+MONTHLY_TIMES_RE = re.compile(r"^\d+(?:,\d+){2}$")
+MONTHLY_SETTING_DEFAULTS = {
+    "monthly_on_rewarded_times": "5,5,5",
+    "monthly_on_scrimmage_times": "5,5,5",
+    "monthly_on_rewarded_enabled": True,
+    "monthly_on_scrimmage_enabled": True,
+    "monthly_off_rewarded_times": "2,2,2",
+    "monthly_off_scrimmage_times": "2,2,2",
+    "monthly_off_rewarded_enabled": True,
+    "monthly_off_scrimmage_enabled": False,
+}
+
+
+def monthly_settings_from_values(values):
+    """Extract the 8 monthly customisation settings from plugin values, applying defaults."""
+    values = values if isinstance(values, dict) else {}
+    out = {}
+    for key, default in MONTHLY_SETTING_DEFAULTS.items():
+        if isinstance(default, bool):
+            sentinel = object()
+            raw = values.get(key, sentinel)
+            out[key] = default if raw is sentinel or raw is None else bool(raw)
+        else:
+            raw = str(values.get(key) or "").strip()
+            out[key] = raw or default
+    return out
+
+
+def monthly_spec(state_key, settings=None):
+    """Build the apply_changes spec for 'on'/'off' monthly state using custom settings."""
+    if state_key not in ("on", "off"):
+        raise ValueError("state 只能是 on / off")
+    base = MONTHLY_ON if state_key == "on" else MONTHLY_OFF
+    merged = dict(MONTHLY_SETTING_DEFAULTS)
+    if isinstance(settings, dict):
+        merged.update(monthly_settings_from_values(settings))
+    pref = "monthly_%s_" % state_key
+    times = {}
+    for field, label in (("rewarded", "悬赏通缉"), ("scrimmage", "学院交流会")):
+        val = str(merged.get(pref + field + "_times") or "").strip()
+        if not MONTHLY_TIMES_RE.match(val):
+            raise ValueError("%s%s次数格式应为 3 个逗号分隔的整数（如 5,5,5），当前为：%s" % (
+                "有月卡" if state_key == "on" else "无月卡", label, val))
+        times[field] = val
+    return {
+        "changes": {"rewarded_task_times": times["rewarded"], "scrimmage_times": times["scrimmage"]},
+        "events": {
+            "rewarded_task": bool(merged.get(pref + "rewarded_enabled", base["events"]["rewarded_task"])),
+            "scrimmage": bool(merged.get(pref + "scrimmage_enabled", base["events"]["scrimmage"])),
+        },
+    }
 
 # Keys this plugin may write (matches the ConfigManager plan fields it applies).
 BOOL_KEYS = {"cafe_reward_collect_hour_reward"}
@@ -176,30 +229,51 @@ def config_dir(config_id):
 
 
 # --------------------------------------------------------------- monthly card window
-def parse_date(value):
+def parse_monthly_expiry(value):
+    """Parse month_card_expiry -> (date, switch time-of-day).
+
+    Accepts legacy "YYYY-MM-DD" (time defaults to MONTHLY_HOUR:00:00) or an ISO
+    datetime like "2027-01-23T04:00:00" (naive = local time; aware converted to local).
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
     try:
-        return datetime.strptime(str(value or "").strip(), "%Y-%m-%d").date()
+        day = datetime.strptime(text, "%Y-%m-%d").date()
+        return day, dtime(MONTHLY_HOUR, 0, 0)
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed.date(), parsed.time().replace(microsecond=0)
+
+
+def monthly_switch_at(expire):
+    """Datetime when the monthly card switches to 'off': day after expiry at its time-of-day."""
+    parsed = parse_monthly_expiry(expire)
+    if parsed is None:
+        return None
+    exp_day, at_time = parsed
+    return datetime.combine(exp_day + timedelta(days=1), at_time)
 
 
 def expected_monthly_state(expire_date, now=None):
-    """'on' until 04:00 of the day after expire_date, 'off' afterwards."""
-    exp = parse_date(expire_date)
-    if exp is None:
+    """'on' until the day after expire_date at the configured time (default 04:00:00), 'off' afterwards."""
+    switch_at = monthly_switch_at(expire_date)
+    if switch_at is None:
         return None
     now = now or now_local()
     if now.tzinfo is not None:
         now = now.astimezone().replace(tzinfo=None)
-    switch_at = datetime.combine(exp + timedelta(days=1), datetime.min.time()).replace(hour=MONTHLY_HOUR)
     return "on" if now < switch_at else "off"
 
 
 def monthly_next_switch(expire_date):
-    exp = parse_date(expire_date)
-    if exp is None:
-        return None
-    return datetime.combine(exp + timedelta(days=1), datetime.min.time()).replace(hour=MONTHLY_HOUR)
+    return monthly_switch_at(expire_date)
 
 
 # --------------------------------------------------------------- value coercion / event ticks
@@ -566,19 +640,23 @@ def write_log(line):
 def sync_settings(config_id, settings):
     """Persist the host-provided plugin settings snapshot for the task runner."""
     state = load_state(config_id)
-    state["settings"] = {
+    snapshot = {
         "month_card_expiry": str(settings.get("month_card_expiry") or "").strip(),
         "enable_monthly_switch": bool(settings.get("enable_monthly_switch", True)),
     }
+    snapshot.update(monthly_settings_from_values(settings))
+    state["settings"] = snapshot
     save_state(config_id, state)
     return state
 
 
 # --------------------------------------------------------------- apply actions
-def apply_monthly(config_id, state_key, reason="手动", force=True):
+def apply_monthly(config_id, state_key, reason="手动", force=True, settings=None):
     if state_key not in ("on", "off"):
         raise ValueError("state 只能是 on / off")
-    spec = MONTHLY_ON if state_key == "on" else MONTHLY_OFF
+    if settings is None:
+        settings = _settings_from_plugins_json(config_id) or {}
+    spec = monthly_spec(state_key, settings)
     res = apply_changes(config_id, spec["changes"], spec["events"], reason)
     state = load_state(config_id)
     state.setdefault("monthly", {})
@@ -665,7 +743,7 @@ def schedule_add(config_id, name, at_iso):
         raise ValueError("找不到体力方案「%s」" % name)
     when = parse_instant(at_iso)
     if when is None:
-        raise ValueError("排定时间无效")
+        raise ValueError("计划时间无效")
     entry = {
         "id": "s%d" % int(time.time() * 1000),
         "name": name,
@@ -687,7 +765,7 @@ def schedule_cancel(config_id, entry_id):
     items = [x for x in (state.get("scheduled_plans") or []) if isinstance(x, dict)]
     left = [x for x in items if x.get("id") != entry_id]
     if len(left) == len(items):
-        raise ValueError("找不到这条排定")
+        raise ValueError("找不到这条计划")
     state["scheduled_plans"] = left
     save_state(config_id, state)
     return True
@@ -702,15 +780,15 @@ def schedule_run(config_id, entry_id):
             entry = x
             break
     if entry is None:
-        raise ValueError("找不到这条排定")
-    res = apply_changes(config_id, entry.get("changes") or {}, entry.get("events") or {}, "排定-立即执行")
+        raise ValueError("找不到这条计划")
+    res = apply_changes(config_id, entry.get("changes") or {}, entry.get("events") or {}, "计划-立即执行")
     state = load_state(config_id)
     state["scheduled_plans"] = [x for x in (state.get("scheduled_plans") or []) if not (isinstance(x, dict) and x.get("id") == entry_id)]
     save_state(config_id, state)
     summary = "、".join(res["changed"]) or "无改动"
     if res.get("notes"):
         summary += "；" + "；".join(res["notes"])
-    add_history(config_id, {"kind": "plan", "name": entry.get("name"), "trigger": "排定-立即执行",
+    add_history(config_id, {"kind": "plan", "name": entry.get("name"), "trigger": "计划-立即执行",
                             "plan_at": entry.get("at"), "result": summary})
     return res
 
@@ -727,7 +805,7 @@ def apply_scheduled(config_id, settings, *, now=None, dry_run=False):
             if dry_run:
                 results.append("dry-run: 月卡→%s" % want)
             else:
-                res = apply_monthly(config_id, want, reason="到期日自动切换")
+                res = apply_monthly(config_id, want, reason="到期日自动切换", settings=settings)
                 results.append("月卡→%s: %s" % (want, "、".join(res["changed"]) or "无改动"))
                 for note in res["notes"]:
                     results.append("  note: " + note)
@@ -745,19 +823,19 @@ def apply_scheduled(config_id, settings, *, now=None, dry_run=False):
             remaining.append(entry)
             continue
         if dry_run:
-            results.append("dry-run: 排定体力方案→%s（%s）" % (entry.get("name"), entry.get("at")))
+            results.append("dry-run: 计划体力方案→%s（%s）" % (entry.get("name"), entry.get("at")))
             remaining.append(entry)
             continue
-        res = apply_changes(config_id, entry.get("changes") or {}, entry.get("events") or {}, "排定切换")
+        res = apply_changes(config_id, entry.get("changes") or {}, entry.get("events") or {}, "设置更换时间")
         removed = True
-        results.append("排定体力方案→%s（%s）: %s" % (
+        results.append("计划体力方案→%s（%s）: %s" % (
             entry.get("name"), entry.get("at"), "、".join(res["changed"]) or "无改动"))
         for note in res["notes"]:
             results.append("  note: " + note)
         summary = "、".join(res["changed"]) or "无改动"
         if res.get("notes"):
             summary += "；" + "；".join(res["notes"])
-        add_history(config_id, {"kind": "plan", "name": entry.get("name"), "trigger": "排定到点",
+        add_history(config_id, {"kind": "plan", "name": entry.get("name"), "trigger": "计划到点",
                                 "plan_at": entry.get("at"), "result": summary})
     if removed and not dry_run:
         state = load_state(config_id)
@@ -816,6 +894,168 @@ def install_windows_task(interval_minutes=5, python_exe=None):
     return {"python": python_exe, "script": script, "interval_minutes": interval_minutes, "output": out}
 
 
+# --------------------------------------------------------------- cross-platform scheduler
+CRON_MARK_BEGIN = "# baas-scheduled-settings begin"
+CRON_MARK_END = "# baas-scheduled-settings end"
+SYSTEMD_UNIT = "baas-scheduled-settings"
+LAUNCHD_LABEL = "com.baas.scheduled-settings"
+
+
+def _due_command(python_exe, script):
+    return '"%s" "%s" --due' % (python_exe, script)
+
+
+def install_cron_task(interval_minutes=5, python_exe=None):
+    """Linux cron: keep one marked block in the user's crontab (interval in minutes)."""
+    if shutil.which("crontab") is None:
+        raise RuntimeError("未找到 crontab 命令")
+    python_exe = python_exe or sys.executable
+    script = str(Path(__file__).resolve())
+    minutes = max(1, int(interval_minutes))
+    when = "* * * * *" if minutes == 1 else "*/%d * * * *" % minutes
+    line = "%s cd \"%s\" && %s >> \"%s\" 2>&1 # baas-scheduled-settings" % (
+        when, BAAS_ROOT, _due_command(python_exe, script), LOG_FILE)
+    try:
+        cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=30)
+        existing = cur.stdout if cur.returncode == 0 else ""
+        kept = []
+        skip = False
+        for raw in existing.splitlines():
+            stripped = raw.strip()
+            if stripped == CRON_MARK_BEGIN:
+                skip = True
+                continue
+            if stripped == CRON_MARK_END:
+                skip = False
+                continue
+            if skip or "baas-scheduled-settings" in stripped:
+                continue
+            kept.append(raw)
+        content = "\n".join(kept + [CRON_MARK_BEGIN, line, CRON_MARK_END]).strip("\n") + "\n"
+        tmp = Path(tempfile.gettempdir()) / "baas_scheduled_settings.crontab"
+        tmp.write_text(content, encoding="utf-8")
+        try:
+            proc = subprocess.run(["crontab", str(tmp)], capture_output=True, text=True, timeout=30)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    except FileNotFoundError:
+        raise RuntimeError("未找到 crontab 命令")
+    if proc.returncode != 0:
+        raise RuntimeError("写入 crontab 失败：%s" % ((proc.stderr or proc.stdout or "").strip() or proc.returncode))
+    return {"platform": sys.platform, "scheduler": "cron", "interval_minutes": minutes,
+            "python": python_exe, "script": script, "cron_line": line, "output": line}
+
+
+def install_systemd_user_task(interval_minutes=5, python_exe=None):
+    """Linux fallback: user-level systemd service + timer under ~/.config/systemd/user."""
+    if shutil.which("systemctl") is None:
+        raise RuntimeError("未找到 systemctl 命令")
+    python_exe = python_exe or sys.executable
+    script = str(Path(__file__).resolve())
+    minutes = max(1, int(interval_minutes))
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    service = unit_dir / (SYSTEMD_UNIT + ".service")
+    timer = unit_dir / (SYSTEMD_UNIT + ".timer")
+    service.write_text(
+        "[Unit]\nDescription=BAAS scheduled settings due check\n\n"
+        "[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s\n" % (
+            BAAS_ROOT, _due_command(python_exe, script)),
+        encoding="utf-8",
+    )
+    timer.write_text(
+        "[Unit]\nDescription=BAAS scheduled settings timer\n\n"
+        "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=%dmin\nAccuracySec=30s\n\n"
+        "[Install]\nWantedBy=timers.target\n" % minutes,
+        encoding="utf-8",
+    )
+    subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT + ".timer"],
+                          capture_output=True, text=True, timeout=60)
+    if proc.returncode != 0:
+        raise RuntimeError("启用 systemd --user timer 失败（可能没有 systemd 会话）：%s" % (
+            (proc.stderr or proc.stdout or "").strip() or proc.returncode))
+    out = "systemd user timer %s.timer enabled (every %d min)" % (SYSTEMD_UNIT, minutes)
+    return {"platform": "linux", "scheduler": "systemd-user-timer", "interval_minutes": minutes,
+            "python": python_exe, "script": script, "service": str(service), "timer": str(timer), "output": out}
+
+
+def install_linux_task(interval_minutes=5, python_exe=None):
+    """Linux: prefer cron when available, otherwise fall back to a systemd --user timer."""
+    errors = []
+    if shutil.which("crontab") is not None:
+        try:
+            return install_cron_task(interval_minutes, python_exe)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+    if shutil.which("systemctl") is not None:
+        try:
+            return install_systemd_user_task(interval_minutes, python_exe)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+    python_exe = python_exe or sys.executable
+    script = str(Path(__file__).resolve())
+    hint = "请手动把这条加入 crontab -e：*/%d * * * * cd \"%s\" && %s >> \"%s\" 2>&1" % (
+        max(1, int(interval_minutes)), BAAS_ROOT, _due_command(python_exe, script), LOG_FILE)
+    raise RuntimeError("无法注册 Linux 定时任务（%s）。%s" % ("；".join(errors) or "cron/systemd 都不可用", hint))
+
+
+def _xml_escape(text):
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def install_launchd_task(interval_minutes=5, python_exe=None):
+    """macOS launchd user agent (~/Library/LaunchAgents)."""
+    if shutil.which("launchctl") is None:
+        raise RuntimeError("未找到 launchctl 命令")
+    python_exe = python_exe or sys.executable
+    script = str(Path(__file__).resolve())
+    minutes = max(1, int(interval_minutes))
+    agent_dir = Path.home() / "Library" / "LaunchAgents"
+    agent_dir.mkdir(parents=True, exist_ok=True)
+    plist_path = agent_dir / (LAUNCHD_LABEL + ".plist")
+    plist = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>%s</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>%s</string>
+    <string>%s</string>
+    <string>--due</string>
+  </array>
+  <key>WorkingDirectory</key><string>%s</string>
+  <key>StartInterval</key><integer>%d</integer>
+  <key>StandardOutPath</key><string>%s</string>
+  <key>StandardErrorPath</key><string>%s</string>
+</dict>
+</plist>
+""" % tuple(_xml_escape(x) for x in (LAUNCHD_LABEL, python_exe, script, BAAS_ROOT, minutes * 60, LOG_FILE, LOG_FILE))
+    plist_path.write_text(plist, encoding="utf-8")
+    subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(["launchctl", "load", "-w", str(plist_path)], capture_output=True, text=True, timeout=30)
+    if proc.returncode != 0:
+        raise RuntimeError("launchctl load 失败：%s" % ((proc.stderr or proc.stdout or "").strip() or proc.returncode))
+    return {"platform": "darwin", "scheduler": "launchd", "interval_minutes": minutes,
+            "python": python_exe, "script": script, "plist": str(plist_path),
+            "output": "launchd %s loaded (every %d min)" % (LAUNCHD_LABEL, minutes)}
+
+
+def install_scheduled_task(interval_minutes=5, python_exe=None):
+    """Register the due-check runner with the native scheduler of the current OS."""
+    if os.name == "nt":
+        info = install_windows_task(interval_minutes, python_exe)
+        info.update({"platform": "windows", "scheduler": "windows-task-scheduler", "task_name": TASK_NAME})
+        return info
+    if sys.platform == "darwin":
+        return install_launchd_task(interval_minutes, python_exe)
+    return install_linux_task(interval_minutes, python_exe)
+
+
 # --------------------------------------------------------------- scheduled entry point
 PLUGIN_ID = "baas.scheduled-settings"
 
@@ -829,10 +1069,12 @@ def _settings_from_plugins_json(config_id):
     values = record.get("values") or {}
     if not isinstance(values, dict):
         return None
-    return {
+    out = {
         "month_card_expiry": str(values.get("month_card_expiry") or "").strip(),
         "enable_monthly_switch": bool(values.get("enable_monthly_switch", True)),
     }
+    out.update(monthly_settings_from_values(values))
+    return out
 
 
 def run_due(now=None, dry_run=False, only_config_id=None):

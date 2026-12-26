@@ -4,12 +4,12 @@
   "id": "baas.scheduled-settings",
   "version": "0.4.0",
   "name": {
-    "zh": "定时改设置",
-    "en": "Scheduled settings"
+    "zh": "定时改调度",
+    "en": "Scheduled dispatch"
   },
   "description": {
-    "zh": "「定时改设置」：月卡到期日自动切换悬赏/交流会设置（到期日次日 04:00），并可排定/管理/套用配置管理器的体力方案；由 Windows 计划任务每 5 分钟检查一次（错过补跑）。",
-    "en": "Scheduled settings: monthly-card switch at 04:00 after expiry, power-plan schedule queue and management; a Windows scheduled task checks every 5 minutes."
+    "zh": "「定时改调度」：月卡到期日自动切换悬赏/交流会设置（到期日次日，时间点默认 04:00:00 可改），并可设置更换时间/管理/套用体力方案；由系统定时任务（Windows 计划任务 / Linux cron|systemd / macOS launchd）每 5 分钟检查一次（错过补跑）。",
+    "en": "Scheduled dispatch: monthly-card switch (default 04:00:00) after expiry, power-plan schedule queue and management; a native scheduled task (Windows / cron / launchd) checks every 5 minutes."
   },
   "author": "BAAS contributors",
   "permissions": [
@@ -21,12 +21,12 @@
       "month_card_expiry": {
         "type": "string",
         "title": {
-          "zh": "月卡到期日（YYYY-MM-DD）",
-          "en": "Monthly card expiry (YYYY-MM-DD)"
+          "zh": "月卡到期日（日期 + 时间点）",
+          "en": "Monthly card expiry (date + time)"
         },
         "description": {
-          "zh": "到期日次日 04:00（北京）起切到无月卡设置；留空则不自动切。下方的月卡时间段会显示状态和下次切换时间。",
-          "en": "Switches to no-card at 04:00 the day after expiry; empty disables."
+          "zh": "到期日次日该时间点起切到无月卡设置（默认 04:00:00，点日期后可改时间）；留空则不自动切。下方的月卡时间段会显示状态和下次切换时间。",
+          "en": "Switches to no-card at the chosen time (default 04:00:00) on the day after expiry; empty disables."
         },
         "maxLength": 32,
         "default": ""
@@ -38,10 +38,110 @@
           "en": "Enable monthly card switch"
         },
         "description": {
-          "zh": "有月卡：悬赏/交流会 5,5,5 且都启用；无月卡：悬赏 2,2,2 启用、交流会 2,2,2 关闭。也可以在下方的月卡时间段里手动立刻改。",
+          "zh": "有月卡 / 无月卡时各自的悬赏通缉、学院交流会次数与任务开关，可在下面的 8 个选项里自定义（默认：有月卡 5,5,5 都启用；无月卡 2,2,2、交流会关闭）。也可以在下方的月卡时间段里手动立刻改。",
           "en": "on: 5,5,5 both enabled; off: 2,2,2 reward enabled, scrimmage disabled."
         },
         "default": true
+      },
+      "monthly_on_rewarded_times": {
+        "type": "string",
+        "title": {
+          "zh": "有月卡：悬赏通缉次数",
+          "en": "With card: bounty times"
+        },
+        "description": {
+          "zh": "三个次数，逗号分隔，如 5,5,5（默认 5,5,5）",
+          "en": "Three counts like 5,5,5 (default 5,5,5)"
+        },
+        "maxLength": 32,
+        "default": "5,5,5"
+      },
+      "monthly_on_scrimmage_times": {
+        "type": "string",
+        "title": {
+          "zh": "有月卡：学院交流会次数",
+          "en": "With card: scrimmage times"
+        },
+        "description": {
+          "zh": "三个次数，逗号分隔，如 5,5,5（默认 5,5,5）",
+          "en": "Three counts like 5,5,5 (default 5,5,5)"
+        },
+        "maxLength": 32,
+        "default": "5,5,5"
+      },
+      "monthly_on_rewarded_enabled": {
+        "type": "boolean",
+        "title": {
+          "zh": "有月卡：启用悬赏通缉任务",
+          "en": "With card: enable bounty task"
+        },
+        "description": {
+          "zh": "切到「有月卡」时是否启用悬赏通缉任务（默认开）",
+          "en": "Enable bounty task in with-card state (default on)"
+        },
+        "default": true
+      },
+      "monthly_on_scrimmage_enabled": {
+        "type": "boolean",
+        "title": {
+          "zh": "有月卡：启用学院交流会任务",
+          "en": "With card: enable scrimmage task"
+        },
+        "description": {
+          "zh": "切到「有月卡」时是否启用学院交流会任务（默认开）",
+          "en": "Enable scrimmage task in with-card state (default on)"
+        },
+        "default": true
+      },
+      "monthly_off_rewarded_times": {
+        "type": "string",
+        "title": {
+          "zh": "无月卡：悬赏通缉次数",
+          "en": "No card: bounty times"
+        },
+        "description": {
+          "zh": "三个次数，逗号分隔，如 2,2,2（默认 2,2,2）",
+          "en": "Three counts like 2,2,2 (default 2,2,2)"
+        },
+        "maxLength": 32,
+        "default": "2,2,2"
+      },
+      "monthly_off_scrimmage_times": {
+        "type": "string",
+        "title": {
+          "zh": "无月卡：学院交流会次数",
+          "en": "No card: scrimmage times"
+        },
+        "description": {
+          "zh": "三个次数，逗号分隔，如 2,2,2（默认 2,2,2）",
+          "en": "Three counts like 2,2,2 (default 2,2,2)"
+        },
+        "maxLength": 32,
+        "default": "2,2,2"
+      },
+      "monthly_off_rewarded_enabled": {
+        "type": "boolean",
+        "title": {
+          "zh": "无月卡：启用悬赏通缉任务",
+          "en": "No card: enable bounty task"
+        },
+        "description": {
+          "zh": "切到「无月卡」时是否启用悬赏通缉任务（默认开）",
+          "en": "Enable bounty task in no-card state (default on)"
+        },
+        "default": true
+      },
+      "monthly_off_scrimmage_enabled": {
+        "type": "boolean",
+        "title": {
+          "zh": "无月卡：启用学院交流会任务",
+          "en": "No card: enable scrimmage task"
+        },
+        "description": {
+          "zh": "切到「无月卡」时是否启用学院交流会任务（默认关，与原逻辑一致）",
+          "en": "Enable scrimmage task in no-card state (default off)"
+        },
+        "default": false
       }
     },
     "required": [],
@@ -55,8 +155,8 @@
         "en": "Install scheduled task"
       },
       "description": {
-        "zh": "写入 Windows 计划任务（每 5 分钟检查一次，错过后尽快补跑）",
-        "en": "Create/update the Windows scheduled task (every 5 minutes, start when available)"
+        "zh": "写入/更新系统定时任务（Windows 计划任务 / Linux cron|systemd / macOS launchd，每 5 分钟检查一次，错过后尽快补跑）",
+        "en": "Create/update the native scheduled task (Windows Task Scheduler / cron / systemd user timer / launchd; every 5 minutes)"
       },
       "execution": "compute",
       "entrypoint": "main:install_task",
@@ -75,7 +175,7 @@
         "en": "Check due now"
       },
       "description": {
-        "zh": "立刻执行一次和计划任务相同的到期检查（月卡切换 + 到点的排定方案）",
+        "zh": "立刻执行一次和计划任务相同的到期检查（月卡切换 + 到点的计划方案）",
         "en": "Run the scheduled due check now"
       },
       "execution": "compute",
