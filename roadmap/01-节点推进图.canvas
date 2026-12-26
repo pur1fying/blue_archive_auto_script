@@ -87,7 +87,7 @@
     {
       "id": "node-cpp-battle-recorder-tools",
       "type": "text",
-      "text": "### [[cpp-battle-recorder-tools|自动战斗 720p 无损录制器、30 FPS 定频吐帧与截图压测套件]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (4/6)\n\n- 标注后端/MCP CLI/紧凑导出已提交 `pur1fy_dev`（`d0755e6`，65/65 全绿）\n- 旧库 JP Cost 3,456 帧已入 `cost_benchmark/samples/`（`cbcc0d8c`），待补三服采集",
+      "text": "### [[cpp-battle-recorder-tools|自动战斗 720p 无损录制器、30 FPS 定频吐帧与截图压测套件]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (4/6)\n\n- 标注后端（`d0755e6`）与视觉审查/高危触发器/含枪管 Prompt 升级（`7477bb0`，71/71 全绿）已提交 `pur1fy_dev`\n- 旧库 JP Cost 3,456 帧已入 `cost_benchmark/samples/`（`cbcc0d8c`），待补三服采集",
       "x": 556,
       "y": 1064,
       "width": 360,
@@ -225,7 +225,7 @@
     {
       "id": "node-tauri-autofight-workbench",
       "type": "text",
-      "text": "### [[tauri-autofight-workbench|AutoFight 状态图工作台、Contract A 实时覆盖与总力战轴绑定]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (6/8)\n\n- 标注工作台/Store/7 语种 i18n 与测试已提交 `pur1fy_dev`（`b42dfa65`）\n- 待推送、上游合流与事件联调",
+      "text": "### [[tauri-autofight-workbench|AutoFight 状态图工作台、Contract A 实时覆盖与总力战轴绑定]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (6/8)\n\n- 标注工作台零闪烁/Undo-Redo/平移（`b42dfa65`）与提案框分色聚焦（`04eb51e4`，57/57 全绿）已提交 `pur1fy_dev`\n- 待推送、上游合流与事件联调",
       "x": 556,
       "y": 2440,
       "width": 360,
@@ -324,7 +324,7 @@
     {
       "id": "node-baas-wiki-autofight-updater-docs",
       "type": "text",
-      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (4/7)\n\n- CLI、图标匹配、YOLO 训练及标注/CostUpdater 双语文档已提交（`2afc5b14`）\n- 待推送合流 dev、补双 SHA 与旧轴迁移",
+      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (4/7)\n\n- CLI、图标匹配、YOLO 训练、标注/CostUpdater（`2afc5b14`）及 6 份中英含枪管口径文档（`8ff53e79`）已提交 `pur1fy_dev`\n- 待推送合流 dev、补双 SHA 与旧轴迁移",
       "x": 1056,
       "y": 3396,
       "width": 360,
@@ -450,7 +450,7 @@
     {
       "id": "node-yolo-character-detection-dataset",
       "type": "text",
-      "text": "### [[yolo-character-detection-dataset|YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集]]\n`P1` `@pur1fy` `BlueArchive-YOLO-CharacterDetection-dataset` · 进行中 (2/5)\n\n- 魔搭主仓 27 局 CN MCAP + 独立 `cost_benchmark/`（8 档 JP 3,456 帧）+ 61 帧校准\n- 已归档离线粗定位规范，待确认参考集与派生导出",
+      "text": "### [[yolo-character-detection-dataset|YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集]]\n`P1` `@pur1fy` `BlueArchive-YOLO-CharacterDetection-dataset` · 进行中 (2/5)\n\n- 魔搭主仓 27 局 CN MCAP + 独立 `cost_benchmark/`（3,456 帧）；全 27 段 30,920 帧独立视觉复核与 14/14 交接收尾\n- 已定调含武器/枪管口径并归档粗定位规范，待人工采纳与派生导出",
       "x": 56,
       "y": 6264,
       "width": 360,
