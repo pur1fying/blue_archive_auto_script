@@ -202,21 +202,31 @@ class V4Manager:
         return text or None
 
     def start(self, instance_number: int) -> Optional[str]:
-        """Request launch and return the ADB address when the command succeeds."""
+        """Request launch and return the ADB address when the command succeeds.
+
+        The cached process snapshot and per-PID details are invalidated after
+        the control command so a following scan sees the new process state.
+        """
         self._info_cache = None
         result = self._run(
             ["control", "-v", str(instance_number), "launch"], _CONTROL_TIMEOUT
         )
+        process_tools.invalidate_process_snapshot()
         if not _action_succeeded(result):
             return None
         return self.adb_address(instance_number)
 
     def stop(self, instance_number: int) -> bool:
-        """Request shutdown and report whether the command was accepted."""
+        """Request shutdown and report whether the command was accepted.
+
+        The cached process snapshot and per-PID details are invalidated after
+        the control command so a following scan sees the new process state.
+        """
         self._info_cache = None
         result = self._run(
             ["control", "-v", str(instance_number), "shutdown"], _CONTROL_TIMEOUT
         )
+        process_tools.invalidate_process_snapshot()
         return _action_succeeded(result)
 
     def set_keep_alive(self, instance_number: int, enabled: bool) -> bool:

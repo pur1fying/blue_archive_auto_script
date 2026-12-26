@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from ..common import process as process_tools
 from . import config, ports, regions, registry, scanning
@@ -40,6 +40,8 @@ def start_instance(multi_instance: Any = None, region: Any = "") -> Optional[str
 
     Returns the configured ADB address after the process is spawned, or None
     when the registry layout, instance key, or process spawn is unavailable.
+    The cached process snapshot and per-PID details are invalidated after the
+    launch attempt so a following scan sees the new process state.
     """
     info = regions.get_region(region)
     display_name = _display_name_or_default(multi_instance, info)
@@ -55,7 +57,9 @@ def start_instance(multi_instance: Any = None, region: Any = "") -> Optional[str
         instance_key = None
     if not instance_key:
         return None
-    if not _spawn_detached([exe_path, "--instance", instance_key]):
+    spawned = _spawn_detached([exe_path, "--instance", instance_key])
+    process_tools.invalidate_process_snapshot()
+    if not spawned:
         return None
     try:
         return ports.get_adb_address_by_instance_id(instance_key, info)
@@ -83,12 +87,21 @@ def get_launch_status(multi_instance: Any = None, region: Any = "") -> str:
     return "not_launched"
 
 
-def stop_instance(multi_instance: Any = None, region: Any = "") -> bool:
+def stop_instance(
+    multi_instance: Any = None,
+    region: Any = "",
+    *,
+    snapshot: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> bool:
     """Terminate HD-Player processes matching both the region exe and instance key.
 
     Only processes whose normalized executable equals the region's HD-Player.exe
     and whose argv carries the exact ``--instance <key>`` token are terminated.
-    Returns True when at least one matching process was signalled.
+    Returns True when at least one matching process was signalled. ``snapshot``
+    is a shared process-name snapshot; when omitted the cached snapshot is used.
+    Executable paths and command lines are resolved only for name-matched
+    candidate PIDs through the PowerShell-backed helpers. The cached snapshot
+    and per-PID details are invalidated after the stop attempt.
     """
     info = regions.get_region(region)
     display_name = _display_name_or_default(multi_instance, info)
@@ -105,26 +118,26 @@ def stop_instance(multi_instance: Any = None, region: Any = "") -> bool:
     if not instance_key:
         return False
     try:
-        entries = list(
-            process_tools.iter_processes(("pid", "name", "exe", "cmdline"))
+        entries = (
+            snapshot
+            if snapshot is not None
+            else process_tools.get_process_snapshot()
         )
     except Exception:
         return False
     terminated = False
     for entry in entries:
         try:
+            if not isinstance(entry, dict):
+                continue
             pid = entry.get("pid")
             name = entry.get("name")
             if isinstance(pid, bool) or not isinstance(pid, int):
                 continue
             if not isinstance(name, str) or name.lower() != scanning.PROCESS_NAME:
                 continue
-            process_exe = entry.get("exe")
-            cmdline = entry.get("cmdline")
-            if not isinstance(process_exe, str) or not process_exe.strip():
-                process_exe = process_tools.get_exe_path_by_pid(pid)
-            if not cmdline:
-                cmdline = process_tools.get_command_line_arguments_by_pid(pid)
+            process_exe = process_tools.get_exe_path_by_pid(pid)
+            cmdline = process_tools.get_command_line_arguments_by_pid(pid)
             if not cmdline:
                 cmdline = process_tools.get_command_line_by_pid(pid)
             if not scanning.paths_match(process_exe, exe_path):
@@ -135,6 +148,7 @@ def stop_instance(multi_instance: Any = None, region: Any = "") -> bool:
                 terminated = True
         except Exception:
             continue
+    process_tools.invalidate_process_snapshot()
     return terminated
 
 

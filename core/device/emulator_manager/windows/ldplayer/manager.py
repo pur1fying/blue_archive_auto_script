@@ -65,7 +65,8 @@ def start(
     for this launch call. Raises ``LDPlayerVersionError`` when ``version`` is
     invalid, or when both LDPlayer 14 and 9 are registered and ``version`` is
     omitted, and ``ValueError`` when ``timeout`` is not a positive finite
-    number.
+    number. The cached process snapshot and per-PID details are invalidated
+    after the control command so a following scan sees the new process state.
     """
     command_timeout = _resolve_control_timeout(timeout)
     index = ports.resolve_index(multi_instance_number)
@@ -76,6 +77,7 @@ def start(
         [installation.manager_path, "launch", "--index", str(index)],
         command_timeout,
     )
+    process_tools.invalidate_process_snapshot()
     if result is None:
         return None
     try:
@@ -102,7 +104,9 @@ def stop(
     that the instance has already exited. Raises ``LDPlayerVersionError`` when
     ``version`` is invalid, or when both LDPlayer 14 and 9 are registered and
     ``version`` is omitted, and ``ValueError`` when ``timeout`` is not a
-    positive finite number.
+    positive finite number. The cached process snapshot and per-PID details are
+    invalidated after the control command so a following scan sees the new
+    process state.
     """
     command_timeout = _resolve_control_timeout(timeout)
     index = ports.resolve_index(multi_instance_number)
@@ -113,6 +117,7 @@ def stop(
         [installation.manager_path, "quit", "--index", str(index)],
         command_timeout,
     )
+    process_tools.invalidate_process_snapshot()
     if result is None:
         return False
     try:

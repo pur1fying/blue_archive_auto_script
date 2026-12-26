@@ -81,29 +81,37 @@ def parse_instance_index(cmdline: Any) -> Optional[int]:
     return None
 
 
-def collect_mumu_processes() -> List[ProcessRecord]:
-    """Collect running MuMu processes, isolating every per-process failure."""
+def collect_mumu_processes(
+    snapshot: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> List[ProcessRecord]:
+    """Collect running MuMu processes, isolating every per-process failure.
+
+    ``snapshot`` is a shared process-name snapshot from
+    ``process_tools.get_process_snapshot``; when omitted the cached snapshot is
+    used. Executable paths and command lines are resolved only for name-matched
+    candidate PIDs through the PowerShell-backed helpers.
+    """
     records: List[ProcessRecord] = []
     try:
-        entries = list(
-            process_tools.iter_processes(("pid", "name", "exe", "cmdline"))
+        entries = (
+            snapshot
+            if snapshot is not None
+            else process_tools.get_process_snapshot()
         )
     except Exception:
         return records
     for entry in entries:
         try:
+            if not isinstance(entry, dict):
+                continue
             pid = entry.get("pid")
             name = entry.get("name")
             if isinstance(pid, bool) or not isinstance(pid, int):
                 continue
             if not isinstance(name, str) or name.lower() not in PROCESS_NAMES:
                 continue
-            exe_path = entry.get("exe")
-            cmdline = entry.get("cmdline")
-            if not isinstance(exe_path, str) or not exe_path.strip():
-                exe_path = process_tools.get_exe_path_by_pid(pid)
-            if not cmdline:
-                cmdline = process_tools.get_command_line_arguments_by_pid(pid)
+            exe_path = process_tools.get_exe_path_by_pid(pid)
+            cmdline = process_tools.get_command_line_arguments_by_pid(pid)
             if not isinstance(exe_path, str) or not exe_path.strip():
                 continue
             if not cmdline:

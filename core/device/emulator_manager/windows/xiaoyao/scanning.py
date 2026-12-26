@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from ..common import process as process_tools
 from . import ports
@@ -52,33 +52,40 @@ def parse_instance_token(cmdline: Any) -> Tuple[bool, Optional[str]]:
     return False, None
 
 
-def scan_running() -> List[RunningXiaoyao]:
+def scan_running(
+    *, snapshot: Optional[Sequence[Mapping[str, Any]]] = None
+) -> List[RunningXiaoyao]:
     """Discover running MEmu.exe processes and resolve their ADB addresses.
 
     ``MEmu_<n>`` selects instance n; command lines without an instance argument
     use the default port 21503. Invalid or out-of-range numbered tokens skip the
     process, per-process failures are isolated, duplicate addresses keep the
-    first process, and no matches return an empty list.
+    first process, and no matches return an empty list. ``snapshot`` is a shared
+    process-name snapshot from ``process_tools.get_process_snapshot``; when
+    omitted the cached snapshot is used. Command lines are resolved only for
+    name-matched candidate PIDs through the PowerShell-backed helpers.
     """
     results: List[RunningXiaoyao] = []
     try:
-        entries = list(
-            process_tools.iter_processes(("pid", "name", "exe", "cmdline"))
+        entries = (
+            snapshot
+            if snapshot is not None
+            else process_tools.get_process_snapshot()
         )
     except Exception:
         return results
     seen_addresses = set()
     for entry in entries:
         try:
+            if not isinstance(entry, dict):
+                continue
             pid = entry.get("pid")
             name = entry.get("name")
             if isinstance(pid, bool) or not isinstance(pid, int):
                 continue
             if not isinstance(name, str) or name.lower() != PROCESS_NAME:
                 continue
-            cmdline = entry.get("cmdline")
-            if not cmdline:
-                cmdline = process_tools.get_command_line_arguments_by_pid(pid)
+            cmdline = process_tools.get_command_line_arguments_by_pid(pid)
             if not cmdline:
                 cmdline = process_tools.get_command_line_by_pid(pid)
             if not cmdline:

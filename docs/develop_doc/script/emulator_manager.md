@@ -63,7 +63,7 @@ from core.device.emulator_manager.windows import mumu
 聚合来源与规则：
 
 - 聚合顺序：MuMu（`mumu` 与 `mumu_global` 两个 family）→ BlueStacks（国际版与中国版）→ LDPlayer（`SUPPORTED_VERSIONS` 中的每个版本，当前为 `"14"`、`"9"`）→ 逍遥（`xiaoyao`）→ WSA。
-- 每个提供方独立调用自己的 `scan_running()`；结果整体去重（保留首次出现的顺序）。
+- 每个提供方独立调用自己的 `scan_running()`；结果整体去重（保留首次出现的顺序）。`autosearch()` 在开头强制刷新一次进程名快照（仅一次 `psutil.process_iter(["pid", "name"])` 枚举，缓存 TTL 为 `PROCESS_SNAPSHOT_TTL = 1.0` 秒），先用快照中的小写进程名做预筛：仅当出现该提供方的进程名常量时才调用其 `scan_running()`（MuMu 看 `mumu.scanning.PROCESS_NAMES`，BlueStacks 看 `bluestacks.scanning.PROCESS_NAME`，LDPlayer 看 `ldplayer.scanning.PROCESS_NAME`，逍遥看 `xiaoyao.scanning.PROCESS_NAME`，比较不区分大小写），没有匹配进程名时跳过该提供方，不触发其注册表/安装探测；并把同一快照传给所有被调用的基于进程的提供方扫描；预筛后把快照中实际命中的提供方进程名（`mumuplayer.exe` / `mumunxdevice.exe` / `hd-player.exe` / `dnplayer.exe` / `memu.exe` 中实际出现者）连同候选 PID 交给 `prefetch_process_details()`，仅当存在匹配进程名时执行一次按进程名过滤的 PowerShell WMI 查询（过滤条件形如 `Name = 'hd-player.exe' OR Name = 'mumuplayer.exe'`，只含转义后的进程名、不含 PID），并按返回记录的 `ProcessId` 填充每 PID 详情缓存，随后各提供方扫描直接命中缓存、不再为每个候选 PID 启动 PowerShell；因此单次 `autosearch()` 即使中途超过 TTL 也只做一次进程名扫描。快照刷新失败、返回 `None` 或没有有效进程名条目时不调用任何基于进程的提供方，WSA 仍照常探测。直接调用提供方 `scan_running()` 时复用缓存快照，未命中详情缓存的候选 PID 仍按需惰性执行单 PID PowerShell 查询；启动/关闭/launch/quit 等控制命令发出后会立即失效快照与每 PID 详情缓存。
 - 单个提供方扫描抛异常时只跳过该提供方，不影响其他提供方；单个实例的 `adb_address` 读取失败时只跳过该实例。LDPlayer 逐版本扫描，某版本抛出 `LDPlayerVersionError` 或其他异常只跳过该版本。
 - **不包含 Nox**：`nox` 包没有可用的运行实例扫描（`nox.scan_running()` 仅返回 `[]`）。
 - **WSA 只做存活探测（先过安装门禁）**：`wsa.scan_running()` 先调用 `detect_installation(include_powershell=False)` 执行只读安装检测；返回 `not_installed`（`installed is False`）时直接返回 `[]`，不发起 TCP connect。返回 `installed`、`unknown` 或安装检测抛异常（无法证明未安装）时，才对固定默认地址 `127.0.0.1:58526` 发起一次超时为 0.5 秒的 TCP connect；只有该端点正在接受连接时才返回 `127.0.0.1:58526`，连接超时、被拒绝或任何其他错误都返回空。探测只连接并立即关闭，不发送数据、不调用 `adb` / shell。因此 WSA 的“正在运行”仅表示未被判定为未安装且 `127.0.0.1:58526` 正在接受连接。
@@ -137,7 +137,8 @@ from core.device.emulator_manager.windows import mumu
 
 `windows/common/` 只放各提供方共用的通用工具，不包含模拟器特定命令或路径：
 
-- 进程辅助：`run_process(arguments, timeout)`（不经 shell，UTF-8 捕获输出，非零退出码原样返回；无法启动或超时返回 `None`）、`iter_processes()`、`get_exe_path_by_pid()`、`get_command_line_arguments_by_pid()`、`get_command_line_by_pid()`、`normalize_command_line()`、`find_pids_by_cmdline()`、`terminate_pid()`。
+- 进程辅助：`run_process(arguments, timeout)`（不经 shell，UTF-8 捕获输出，非零退出码原样返回；无法启动或超时返回 `None`）、`get_process_snapshot(refresh=False)`、`invalidate_process_snapshot()`、`prefetch_process_details(process_names, candidate_pids=None)`、`get_exe_path_by_pid()`、`get_command_line_arguments_by_pid()`、`get_command_line_by_pid()`、`iter_processes()`、`normalize_command_line()`、`find_pids_by_cmdline()`、`terminate_pid()`。
+- 进程快照与 WMI 详情：`get_process_snapshot(refresh=False)` 用一次轻量的 `psutil.process_iter(["pid", "name"])` 枚举返回 `{"pid": int, "name": str}` 列表，线程安全缓存 `PROCESS_SNAPSHOT_TTL = 1.0` 秒；`refresh=True` 强制重新枚举，并在每次刷新或 `invalidate_process_snapshot()` 时清空每 PID 详情缓存。`prefetch_process_details(process_names, candidate_pids=None)` 只对传入的进程名集合（规范化为去重的小写非空字符串；空集合不调用 PowerShell）执行一次按进程名过滤的 PowerShell WMI 查询：`powershell.exe -NoLogo -NoProfile -NonInteractive -Command` 执行 `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-WmiObject Win32_Process -Filter "Name = '<name1>' OR Name = '<name2>'" | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`（进程名中的单引号按 WQL 规则双写；过滤条件不含 PID；10 秒超时，兼容单对象/数组、空输出、BOM 与 UTF-8/UTF-16 解码）；返回记录按 `ProcessId` 写入当前世代的每 PID 详情缓存且不覆盖已缓存 PID，传入 `candidate_pids` 且全部已缓存时跳过查询，查询成功但未返回的候选 PID 记为 `None`（回退 psutil 且不再发单 PID PowerShell）；查询/解析失败时保持缓存不变。`get_exe_path_by_pid` / `get_command_line_arguments_by_pid` / `get_command_line_by_pid` 优先读取详情缓存，未命中时对单个 PID 惰性执行一次按 PID 过滤的同类查询（`-Filter 'ProcessId = <pid>'`），结果按 PID 缓存供三个函数复用；仅当 PowerShell 失败或未返回对应字段时回退 psutil。`iter_processes()` 仅为兼容保留的完整 psutil 枚举助手，提供方扫描不再使用。
 - 输入校验：`coerce_instance_number(value, label="MuMu instance number")`——`None` → `0`，接受非负整数和十进制整数字符串，拒绝 `bool`、负数与非法字符串（抛 `ValueError`）。
 - 结构协议：`AdbAddressProvider`（要求实现 `adb_address() -> Optional[str]`）。
 
@@ -165,14 +166,14 @@ from core.device.emulator_manager.windows import mumu
 | `android_version()` | 返回 Manager info 中的 Android 版本字符串，或 `None`。 |
 | `device_dir()` | v4 返回安装目录本身；v5/v6 需要 Manager info 的 `android_version`，返回 `<install>\nx_device\<android_version>\shell`，取不到版本时返回 `None`。 |
 | `nemu_client_path()` | 返回 `external_renderer_ipc.dll` 路径：v4 使用安装目录的 `sdk` 下路径；v5/v6 优先 `<install>\nx_device\<android_version>\shell\sdk\...`；v6+ 还会按目录名升序尝试 `nx_device` 下其他一级子目录，最后回退 `nx_main\sdk\...`。 |
-| `start(timeout=None)` | 请求启动；仅当 Manager 接受启动请求时返回 ADB 地址，否则 `None`。`timeout`（秒）仅 v6+ 后端支持，v4/v5 会忽略。 |
+| `start(timeout=None)` | 请求启动；仅当 Manager 接受启动请求时返回 ADB 地址，否则 `None`。`timeout`（秒）仅 v6+ 后端支持，v4/v5 会忽略。启动与关闭控制命令发出后会失效进程名快照与每 PID 详情缓存。 |
 | `stop(timeout=None)` | 请求关闭；返回 `True` 只表示 Manager 接受了关闭请求，**不表示实例已退出**。`timeout` 仅 v6+ 支持。 |
 | `set_keep_alive(enabled)` | 设置 `app_keptlive` 保活开关，返回是否被接受。 |
 
 静态/类方法与模块函数：
 
 - `MuMuInstance.find_home(simulator_type="mumu") -> Optional[str]`：返回版本布局锚点目录（v4 为安装目录，v5/v6 为 `nx_main`）。每次调用都重新探测注册表，不缓存，也不构造运行时实例。模块级 `find_home` 等价。
-- `MuMuInstance.scan_running(simulator_type=None) -> List[MuMuInstance]`：扫描运行中的 `mumuplayer.exe` / `mumunxdevice.exe` 进程，从命令行解析 `-v` / `--vmindex`（缺省为实例 `0`），按可执行文件路径归属到对应 family 的版本扫描根；不运行 Manager 命令，重复的 `(family, 实例号)` 保留第一个。`simulator_type` 为 `None` 时扫描两个 family，指定时只返回该 family；传入非法 family 会在校验阶段抛 `ValueError`。模块级 `scan_running` 等价。
+- `MuMuInstance.scan_running(simulator_type=None, *, snapshot=None) -> List[MuMuInstance]`：扫描运行中的 `mumuplayer.exe` / `mumunxdevice.exe` 进程，从命令行解析 `-v` / `--vmindex`（缺省为实例 `0`），按可执行文件路径归属到对应 family 的版本扫描根；不运行 Manager 命令，重复的 `(family, 实例号)` 保留第一个。`simulator_type` 为 `None` 时扫描两个 family，指定时只返回该 family；传入非法 family 会在校验阶段抛 `ValueError`。模块级 `scan_running` 等价，并同样接受可选关键字参数 `snapshot`。扫描复用共享进程名快照，仅对名称匹配的候选 PID 通过 PowerShell WMI 详情助手解析可执行文件路径与命令行。
 - 版本差异小结：v4/v5 保持旧版 Manager 行为（状态取 `player_state`，不支持按次 `timeout` / `status(refresh=True)`）；v5 起使用 `nx_main` 布局，并按 Manager 报告的 Android 版本解析 `nx_device` 路径；v6+ 支持按次 `timeout`、`status(refresh=True)`，以及无 `player_state` 时的状态推导。
 
 ### `bluestacks`
@@ -181,8 +182,8 @@ BlueStacks 国际版与中国版共用一套实现，通过 `region` 参数区�
 
 - **注册表/配置**：`read_install_dir(region="")`、`read_conf_dir(region="")`（`UserDefinedDir`，补尾部反斜杠）、`read_player_exe(region="")`（`InstallDir` 拼接 `HD-Player.exe`）；`conf_path(region="")` 定位 `BlueStacks.conf`；`find_instance_key(display_name, region="")` 按 `display_name` 精确匹配实例 key（如 `Nougat64`，直接传 `None` 会抛 `ValueError("MULTI_INSTANCE_IS_NONE")`）；`read_adb_port_by_instance_id(instance_id, region="")` 读取 `status.adb_port`。
 - **端口/地址**：`get_adb_port(display_name=None, region="")`、`get_adb_port_by_instance_id(instance_id, region="")` 以及对应的地址查询函数（按显示名或 `instance_id` 拼出 `127.0.0.1:<port>`）。`display_name` 为 `None` / `""` 时使用区域默认名（国际版 `BlueStacks App Player`，中国版 `BlueStacks`）；显示名**大小写敏感**。
-- **运行扫描**：`scan_running() -> List[RunningBlueStacks]` 同时扫描两个区域：按进程可执行文件路径匹配对应区域的 `HD-Player.exe`（必须恰好匹配一个区域，否则跳过），从命令行解析 `--instance <key>` 并读取配置中的 ADB 端口；无端口或地址重复的条目跳过。`RunningBlueStacks` 含 `pid`、`config_id`、`instance_id`、`adb_address` 以及 `region` 属性（`""` 国际版 / `"cn"` 中国版）。`detect_region_for_exe(exe_path)` / `detect_region_for_pid(pid)` 返回 `bluestacks_nxt` / `bluestacks_nxt_cn` 或 `None`。
-- **生命周期**：`start_instance(multi_instance=None, region="") -> Optional[str]` 以分离进程方式启动 `HD-Player.exe --instance <key>`，成功时返回配置的 ADB 地址；`stop_instance(multi_instance=None, region="") -> bool` 终止同时匹配区域 `HD-Player.exe` 与精确 `--instance <key>` 的进程，至少终止一个时返回 `True`；`get_launch_status(multi_instance=None, region="") -> str` 在扫描结果中找到 `config_id` 与地址都匹配的实例时返回 `"start_finished"`，否则 `"not_launched"`。`start` / `stop` 分别是 `start_instance` / `stop_instance` 的别名。
+- **运行扫描**：`scan_running(*, snapshot=None) -> List[RunningBlueStacks]` 同时扫描两个区域：按进程可执行文件路径匹配对应区域的 `HD-Player.exe`（必须恰好匹配一个区域，否则跳过），从命令行解析 `--instance <key>` 并读取配置中的 ADB 端口；无端口或地址重复的条目跳过。`RunningBlueStacks` 含 `pid`、`config_id`、`instance_id`、`adb_address` 以及 `region` 属性（`""` 国际版 / `"cn"` 中国版）。`detect_region_for_exe(exe_path)` / `detect_region_for_pid(pid)` 返回 `bluestacks_nxt` / `bluestacks_nxt_cn` 或 `None`。扫描复用共享进程名快照（`snapshot` 可选），仅对名称匹配的 `HD-Player.exe` 候选 PID 通过 PowerShell WMI 详情助手解析可执行文件路径与命令行。
+- **生命周期**：`start_instance(multi_instance=None, region="") -> Optional[str]` 以分离进程方式启动 `HD-Player.exe --instance <key>`，成功时返回配置的 ADB 地址；`stop_instance(multi_instance=None, region="", *, snapshot=None) -> bool` 终止同时匹配区域 `HD-Player.exe` 与精确 `--instance <key>` 的进程，至少终止一个时返回 `True`；`get_launch_status(multi_instance=None, region="") -> str` 在扫描结果中找到 `config_id` 与地址都匹配的实例时返回 `"start_finished"`，否则 `"not_launched"`。`start` / `stop` 分别是 `start_instance` / `stop_instance` 的别名。`start_instance` / `stop_instance` 发出控制操作后会失效进程名快照与每 PID 详情缓存；`stop_instance` 复用共享进程名快照，仅对名称匹配的候选 PID 通过 PowerShell WMI 详情助手解析路径与命令行。
 
 ### `ldplayer`
 
@@ -193,8 +194,8 @@ LDPlayer 14 与 LDPlayer 9 的版本感知实现：
 - **显式版本规则**：所有依赖安装位置的入口都接受 `version`（`"14"` / `"9"`，也接受整数 `14` / `9`）。省略 `version` 时：只注册一个版本才自动选中；未注册任何版本返回空结果；**同时注册 14 和 9 时抛出 `LDPlayerVersionError`**，绝不静默选择。显式传入未注册的版本不会报错，各入口返回空结果（`None` / `[]` / `False` / `"not_launched"`，视入口而定）；传入非法版本抛 `LDPlayerVersionError`。`LDPlayerVersionError` 继承 `ValueError`，`detected_versions` 属性列出已注册版本。
 - 版本相关入口：`select_installation(version=None)`、`find_installation(version=None)`、`find_install_path(version=None)`、`get_manager_path(version=None)`、`get_path(version=None)`（仅当 `dnplayer.exe` 存在时返回路径）、`normalize_version(version)`。
 - **ADB 端口公式**：`adb_address(multi_instance_number=0)` 在 `None` 或 `0` 时返回 `127.0.0.1:5555`，否则返回 `127.0.0.1:{index*2+5555}`；公式对 14 和 9 相同，版本归属由调用方/安装选择决定。`ports.resolve_index` 负责索引转换，非法输入抛 `ValueError("INVALID_INPUT")`。
-- **运行扫描**：`scan_running(version=None) -> List[RunningLDPlayer]` 只匹配所选安装目录下的 `dnplayer.exe`（可执行文件路径等于该安装的 `dnplayer.exe` 或位于该安装目录的直接子级），从命令行解析 `dnplayer.exe index=<n>`（缺失按 `0`），按地址去重；不会把 14 和 9 的实例按索引混在一起。`RunningLDPlayer` 含 `pid`、`index`、`adb_address`、`version`、`exe_path`，以及 `multi_instance_number` 属性。
-- **控制**：`start(multi_instance_number=0, version=None, timeout=None) -> Optional[str]` 执行 `ldconsole.exe launch --index <n>`，退出码为 0 才返回 ADB 地址；`stop(multi_instance_number=0, version=None, timeout=None) -> bool` 执行 `ldconsole.exe quit --index <n>`，**`True` 只表示 ldconsole 接受了退出请求，不表示实例已退出**；`get_launch_status(multi_instance_number=0, version=None) -> str` 在所选安装的运行扫描中匹配到目标地址时返回 `"start_finished"`，否则 `"not_launched"`。`timeout` 默认 `CONTROL_TIMEOUT = 30.0` 秒，仅接受正有限数，否则抛 `ValueError("INVALID_INPUT")`。
+- **运行扫描**：`scan_running(version=None, *, snapshot=None) -> List[RunningLDPlayer]` 只匹配所选安装目录下的 `dnplayer.exe`（可执行文件路径等于该安装的 `dnplayer.exe` 或位于该安装目录的直接子级），从命令行解析 `dnplayer.exe index=<n>`（缺失按 `0`），按地址去重；不会把 14 和 9 的实例按索引混在一起。`RunningLDPlayer` 含 `pid`、`index`、`adb_address`、`version`、`exe_path`，以及 `multi_instance_number` 属性。扫描复用共享进程名快照（`snapshot` 可选），仅对名称匹配的 `dnplayer.exe` 候选 PID 通过 PowerShell WMI 详情助手解析可执行文件路径与命令行。
+- **控制**：`start(multi_instance_number=0, version=None, timeout=None) -> Optional[str]` 执行 `ldconsole.exe launch --index <n>`，退出码为 0 才返回 ADB 地址；`stop(multi_instance_number=0, version=None, timeout=None) -> bool` 执行 `ldconsole.exe quit --index <n>`，**`True` 只表示 ldconsole 接受了退出请求，不表示实例已退出**；`get_launch_status(multi_instance_number=0, version=None) -> str` 在所选安装的运行扫描中匹配到目标地址时返回 `"start_finished"`，否则 `"not_launched"`。`timeout` 默认 `CONTROL_TIMEOUT = 30.0` 秒，仅接受正有限数，否则抛 `ValueError("INVALID_INPUT")`。`start` / `stop`（包括经 `control_api_backend` 的 `"start"` / `"stop"`）发出控制命令后会失效进程名快照与每 PID 详情缓存。
 - 兼容入口：`control_api_backend(multi_instance_number=0, operation="start", version=None, timeout=None)` 支持 `"start"`、`"stop"`、`"get_path"`、`"get_manager_path"`、`"get_launch_status"`，未知操作抛 `ValueError("NOT_SUPPORTED_OPERATION")`；`ldplayer_control_api_backend` 为别名。
 - 顶层经典入口 `start_simulator_classic("leidian", n, ...)` / `stop_simulator_classic` 调用无 `version` 的包接口，因此多版本注册时会抛 `LDPlayerVersionError`。
 
@@ -210,7 +211,7 @@ LDPlayer 14 与 LDPlayer 9 的版本感知实现：
 逍遥模拟器（MEmu）包：
 
 - `adb_address(multi_instance=None)`：`None` 返回 `127.0.0.1:21503`；否则要求 `0 <= index <= 4404`，端口为 `index * 10 + 21503`；越界或非数字抛 `ValueError("INVALID_INPUT")`。
-- `scan_running() -> List[RunningXiaoyao]`：扫描 `MEmu.exe` 进程，从 `MEmu.exe MEmu_<n>` 解析实例号（没有实例参数时使用默认端口 `21503`）；非法编号或越界实例跳过，按地址去重。`RunningXiaoyao` 含 `pid`、`index`（可为 `None`）、`adb_address`。
+- `scan_running(*, snapshot=None) -> List[RunningXiaoyao]`：扫描 `MEmu.exe` 进程，从 `MEmu.exe MEmu_<n>` 解析实例号（没有实例参数时使用默认端口 `21503`）；非法编号或越界实例跳过，按地址去重。`RunningXiaoyao` 含 `pid`、`index`（可为 `None`）、`adb_address`。扫描复用共享进程名快照（`snapshot` 可选），仅对名称匹配的 `MEmu.exe` 候选 PID 通过 PowerShell WMI 详情助手解析命令行。
 - 该包不提供启动/关闭生命周期；顶层经典启停不支持逍遥。
 
 ### `wsa`
@@ -304,7 +305,7 @@ python -m emulator_manager
 | `auto_scan()` | 已移除。使用各包的 `scan_running()`；`autosearch()` 返回运行实例的 ADB 地址列表；`nox.scan_running()` 仅为返回 `[]` 的占位。 |
 | `mumu12_api_backend(simulator_type, multi_instance, operation)` | 已移除（上一版顶层的 `mumu_api_backend` 也已移除）。使用 `mumu.MuMuInstance` 的 `start` / `stop` / `adb_address` / `device_dir` / `nemu_client_path` / `set_keep_alive` / `status` / `info`。 |
 | `simulator_cmd()` | 已移除。无直接替代；启动命令由各包内部构造（BlueStacks `HD-Player.exe --instance <key>`、LDPlayer `ldconsole.exe launch --index N`、MuMu Manager `control -v N launch`）。 |
-| `process_native_api(input_type, process_input)` | 已移除。顶层改用 `emulator_manager.process_api` 模块的 `start` / `is_running` / `terminate`；包内部使用 `windows.common.process` 的辅助函数。 |
+| `process_native_api(input_type, process_input)` | 已移除。顶层改用 `emulator_manager.process_api` 模块的 `start` / `is_running` / `terminate`；包内部使用 `windows.common.process` 的辅助函数（含共享进程名快照、按匹配进程名前置批量预取的 PowerShell WMI 详情查询与按候选 PID 的惰性回退查询）。 |
 | `return_bluestacks_type(pid)` | 已移除。使用 `bluestacks.detect_region_for_pid(pid)` 或 `bluestacks.detect_region_for_exe(exe_path)`，返回 `bluestacks_nxt` / `bluestacks_nxt_cn` / `None`。 |
 | `config_write(...)` | 已移除。当前实现不提供写配置文件接口，也没有对应的自动配置写入功能。 |
 
@@ -312,7 +313,7 @@ python -m emulator_manager
 
 ### 行为变化
 
-- `autosearch()` 在 Windows 上无结果时返回 `[]`，不再返回 `None`；结果去重，按提供方隔离异常，且不包含 Nox。WSA 通过固定回环端口的 TCP 存活探测参与聚合（探测前先做安装检测门禁，确认未安装时跳过 TCP connect）。
+- `autosearch()` 在 Windows 上无结果时返回 `[]`，不再返回 `None`；结果去重，按提供方隔离异常，且不包含 Nox。WSA 通过固定回环端口的 TCP 存活探测参与聚合（探测前先做安装检测门禁，确认未安装时跳过 TCP connect）。运行实例扫描改为共享进程名快照（每次 `autosearch()` 仅一次 `(pid, name)` 枚举）加按匹配进程名前置批量预取的 PowerShell WMI 详情查询，不再对全部进程读取 `exe` / `cmdline`；调用提供方扫描前先按共享快照中的进程名预筛，只扫描快照中实际存在对应进程名的提供方（避免无谓的注册表/安装探测），随后仅用命中的进程名常量执行一次 WMI 查询并填充每 PID 详情缓存，提供方扫描直接命中缓存；直接调用提供方 `scan_running()` 时未缓存 PID 才惰性执行单 PID PowerShell 查询；控制命令发出后会失效快照与详情缓存。
 - `start_simulator_classic` 成功时返回完整 ADB 地址（`host:port`），而不是单独的端口号；`return_status=True` 返回 `[status, address]`，其中状态是启动调用后的即时快照，不是启动完成状态。
 - `start_simulator_classic` / `stop_simulator_classic` 仅支持 `bluestacks_nxt`、`bluestacks_nxt_cn`、`mumu`、`mumu_global`、`leidian`；其他类型返回 `None` 或被忽略。旧文档中的 `yeshen`、`xiaoyao_nat` 以及 `mumu_classic` 不再被顶层经典入口接受（Nox 请用 `nox` 包，逍遥请用 `xiaoyao` 包）。`stop_simulator_classic` 正常路径下始终返回 `None`。
 - LDPlayer 版本选择改为显式规则：同时注册 14 和 9 时，无版本的包级入口和经典入口抛 `LDPlayerVersionError`，不再静默选择；`autosearch()` 逐版本扫描并跳过失败版本。

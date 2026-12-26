@@ -339,13 +339,22 @@ class MuMuInstance:
             return False
 
     @classmethod
-    def scan_running(cls, simulator_type: _Optional[str] = None) -> _List["MuMuInstance"]:
+    def scan_running(
+        cls,
+        simulator_type: _Optional[str] = None,
+        *,
+        snapshot: _Optional[_Any] = None,
+    ) -> _List["MuMuInstance"]:
         """Discover running MuMu instances without probing again per process.
 
         Each family is probed once. Process executable paths resolve the family
         against that family's version-owned scan roots, with a single-available-
         family fallback. Duplicate (family, instance_number) pairs keep the first
         process. Scanning never runs Manager commands and never raises.
+        ``snapshot`` is a shared process-name snapshot from
+        ``common.process.get_process_snapshot``; when omitted the cached snapshot
+        is used. Executable paths and command lines are resolved only for
+        name-matched candidate PIDs through the PowerShell-backed helpers.
         """
         requested_family = (
             None if simulator_type is None else registry.validate_family(simulator_type)
@@ -384,7 +393,9 @@ class MuMuInstance:
                 ]
                 resolved_by_family[family] = resolved
             try:
-                collected = list(scanning.collect_mumu_processes())
+                collected = list(
+                    scanning.collect_mumu_processes(snapshot=snapshot)
+                )
             except Exception:
                 collected = []
             instances: _List["MuMuInstance"] = []
@@ -420,9 +431,13 @@ class MuMuInstance:
             return []
 
 
-def scan_running(simulator_type: _Optional[str] = None) -> _List[MuMuInstance]:
+def scan_running(
+    simulator_type: _Optional[str] = None,
+    *,
+    snapshot: _Optional[_Any] = None,
+) -> _List[MuMuInstance]:
     """Discover running MuMu instances; equivalent to ``MuMuInstance.scan_running``."""
-    return MuMuInstance.scan_running(simulator_type)
+    return MuMuInstance.scan_running(simulator_type, snapshot=snapshot)
 
 
 def find_home(simulator_type: str = "mumu") -> _Optional[str]:

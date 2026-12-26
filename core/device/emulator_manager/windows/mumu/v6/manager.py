@@ -301,13 +301,16 @@ class V6Manager:
         ``timeout`` optionally overrides the per-command control timeout for
         this launch call (positive finite seconds); an invalid value raises
         ``ValueError``. Success only means Manager accepted the launch; the
-        guest still has to boot.
+        guest still has to boot. The cached process snapshot and per-PID details
+        are invalidated after the control command so a following scan sees the
+        new process state.
         """
         command_timeout = _resolve_control_timeout(timeout)
         self._info_cache = None
         result = self._run(
             ["control", "-v", str(instance_number), "launch"], command_timeout
         )
+        process_tools.invalidate_process_snapshot()
         if not _action_succeeded(result):
             return None
         return self.adb_address(instance_number)
@@ -319,13 +322,16 @@ class V6Manager:
         this shutdown call (positive finite seconds); an invalid value raises
         ``ValueError``. True only means Manager accepted the request, not that
         the instance has exited; callers must confirm exit through Manager info
-        and process scanning.
+        and process scanning. The cached process snapshot and per-PID details
+        are invalidated after the control command so a following scan sees the
+        new process state.
         """
         command_timeout = _resolve_control_timeout(timeout)
         self._info_cache = None
         result = self._run(
             ["control", "-v", str(instance_number), "shutdown"], command_timeout
         )
+        process_tools.invalidate_process_snapshot()
         return _action_succeeded(result)
 
     def set_keep_alive(self, instance_number: int, enabled: bool) -> bool:

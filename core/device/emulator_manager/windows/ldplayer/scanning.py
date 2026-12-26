@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, List, Mapping, Optional, Sequence
 
 from ..common import process as process_tools
 from . import ports, registry
@@ -78,15 +78,12 @@ def _path_key(path: Any) -> Optional[str]:
         return candidate
 
 
-def _process_exe_path(entry: Any, pid: int) -> Optional[str]:
-    """Resolve a process executable path from the entry, psutil, or argv[0]."""
-    exe = entry.get("exe") if isinstance(entry, dict) else None
-    if isinstance(exe, str) and exe.strip():
-        return exe.strip()
+def _process_exe_path(pid: int) -> Optional[str]:
+    """Resolve a candidate executable path from WMI detail, then argv[0]."""
     fallback = process_tools.get_exe_path_by_pid(pid)
     if isinstance(fallback, str) and fallback.strip():
         return fallback.strip()
-    cmdline = entry.get("cmdline") if isinstance(entry, dict) else None
+    cmdline = process_tools.get_command_line_arguments_by_pid(pid)
     if isinstance(cmdline, (list, tuple)) and cmdline:
         first = cmdline[0]
         if (
@@ -111,7 +108,11 @@ def _matches_installation(
     return install_key is not None and os.path.dirname(exe_key) == install_key
 
 
-def scan_running(version: Any = None) -> List[RunningLDPlayer]:
+def scan_running(
+    version: Any = None,
+    *,
+    snapshot: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> List[RunningLDPlayer]:
     """Discover running dnplayer.exe processes for the selected installation.
 
     The installation is resolved with :func:`registry.select_installation`.
@@ -121,6 +122,11 @@ def scan_running(version: Any = None) -> List[RunningLDPlayer]:
     directory, or with an unreadable executable path are skipped. Missing
     ``index=`` tokens default to instance 0 (port 5555), per-process failures
     are skipped, and duplicate addresses keep the first process.
+
+    ``snapshot`` is a shared process-name snapshot from
+    ``process_tools.get_process_snapshot``; when omitted the cached snapshot is
+    used. Executable paths and command lines are resolved only for name-matched
+    candidate PIDs through the PowerShell-backed helpers.
 
     When ``version`` is omitted and both LDPlayer 14 and 9 are registered,
     ``LDPlayerVersionError`` is raised instead of scanning either one. When the
@@ -132,8 +138,10 @@ def scan_running(version: Any = None) -> List[RunningLDPlayer]:
         return []
     results: List[RunningLDPlayer] = []
     try:
-        entries = list(
-            process_tools.iter_processes(("pid", "name", "exe", "cmdline"))
+        entries = (
+            snapshot
+            if snapshot is not None
+            else process_tools.get_process_snapshot()
         )
     except Exception:
         return results
@@ -148,12 +156,10 @@ def scan_running(version: Any = None) -> List[RunningLDPlayer]:
                 continue
             if not isinstance(name, str) or name.lower() != PROCESS_NAME:
                 continue
-            exe_path = _process_exe_path(entry, pid)
+            exe_path = _process_exe_path(pid)
             if not _matches_installation(exe_path, installation):
                 continue
-            cmdline = entry.get("cmdline")
-            if not cmdline:
-                cmdline = process_tools.get_command_line_arguments_by_pid(pid)
+            cmdline = process_tools.get_command_line_arguments_by_pid(pid)
             if not cmdline:
                 cmdline = process_tools.get_command_line_by_pid(pid)
             if not cmdline:

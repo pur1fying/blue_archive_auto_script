@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from ..common import process as process_tools
 from . import config, regions, registry
@@ -135,18 +135,26 @@ def cmdline_has_instance(cmdline: Any, instance_id: str) -> bool:
     return False
 
 
-def scan_running() -> List[RunningBlueStacks]:
+def scan_running(
+    *, snapshot: Optional[Sequence[Mapping[str, Any]]] = None
+) -> List[RunningBlueStacks]:
     """Discover running BlueStacks instances with a resolvable region and port.
 
     The region is resolved only from the process executable against both regions'
     registry install directories. Unmatched or ambiguous executables, entries
     without a ``--instance`` token, and entries whose port is absent are skipped;
     no default region is assumed. Duplicate addresses keep the first process.
+    ``snapshot`` is a shared process-name snapshot from
+    ``process_tools.get_process_snapshot``; when omitted the cached snapshot is
+    used. Executable paths and command lines are resolved only for name-matched
+    candidate PIDs through the PowerShell-backed helpers.
     """
     results: List[RunningBlueStacks] = []
     try:
-        entries = list(
-            process_tools.iter_processes(("pid", "name", "exe", "cmdline"))
+        entries = (
+            snapshot
+            if snapshot is not None
+            else process_tools.get_process_snapshot()
         )
     except Exception:
         return results
@@ -154,18 +162,16 @@ def scan_running() -> List[RunningBlueStacks]:
     seen_addresses = set()
     for entry in entries:
         try:
+            if not isinstance(entry, dict):
+                continue
             pid = entry.get("pid")
             name = entry.get("name")
             if isinstance(pid, bool) or not isinstance(pid, int):
                 continue
             if not isinstance(name, str) or name.lower() != PROCESS_NAME:
                 continue
-            exe_path = entry.get("exe")
-            cmdline = entry.get("cmdline")
-            if not isinstance(exe_path, str) or not exe_path.strip():
-                exe_path = process_tools.get_exe_path_by_pid(pid)
-            if not cmdline:
-                cmdline = process_tools.get_command_line_arguments_by_pid(pid)
+            exe_path = process_tools.get_exe_path_by_pid(pid)
+            cmdline = process_tools.get_command_line_arguments_by_pid(pid)
             if not cmdline:
                 cmdline = process_tools.get_command_line_by_pid(pid)
             if not isinstance(exe_path, str) or not exe_path.strip():
