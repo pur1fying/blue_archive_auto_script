@@ -59,6 +59,7 @@ _MAX_START_SKILLS = 5
 _MAX_CLEAR_RETRIES = 2
 _MAX_REORDER_RETRIES = 2
 _MAX_FINAL_SETTLE_RETRIES = 2
+_SLOT_SETTLE_RETRIES = 3
 
 
 @dataclass(frozen=True)
@@ -261,12 +262,14 @@ def _ensure_my_students_tab(baas: Any, ctx: _AssemblyContext, frame: np.ndarray)
 
 
 def _settle_if_needed(
-    baas: Any, ctx: _AssemblyContext, frame: np.ndarray, predicate: Callable[[np.ndarray], bool]
+    baas: Any, ctx: _AssemblyContext, frame: np.ndarray, predicate: Callable[[np.ndarray], bool],
+    *, retries: int = 1,
 ) -> tuple[np.ndarray, bool]:
-    if predicate(frame):
-        return frame, True
-    frame = _current_frame(baas, refresh=True)
-    ctx.invalidate_bottom()
+    for _ in range(retries):
+        if predicate(frame):
+            return frame, True
+        frame = _current_frame(baas, refresh=True)
+        ctx.invalidate_bottom()
     return frame, predicate(frame)
 
 
@@ -462,7 +465,7 @@ def _verify_borrow_hole(
     row: Sequence[FormationSlotState], target_uids: Sequence[str], borrow_idx: int,
     catalog: IconCatalog, *, tail_placed: bool,
 ) -> bool:
-    return _match_row_slots(
+    return not any(s.is_assistant for s in row) and _match_row_slots(
         row, target_uids, catalog, exact_own_dual_form=False, hole_idx=borrow_idx, tail_placed=tail_placed
     ) is None
 
@@ -688,7 +691,15 @@ def _clear_tabs_combined(
 
     def _occupied(fr: np.ndarray) -> list[FormationSlotState]:
         bb = ctx.read_bottom(fr)
-        return [s for n, r in (("STRIKER", bb.strikers), ("SPECIAL", bb.specials)) if n in tabs_set for s in r if _is_slot_occupied(s)]
+        # Iterate right-to-left within each row so left-shift compaction never shifts
+        # remaining cards out from under subsequent taps in the same burst.
+        return [
+            s
+            for n, r in (("STRIKER", bb.strikers), ("SPECIAL", bb.specials))
+            if n in tabs_set
+            for s in reversed(r)
+            if _is_slot_occupied(s)
+        ]
 
     for attempt in range(_MAX_CLEAR_RETRIES + 1):
         coords = [s.center for s in _occupied(frame)]
@@ -729,7 +740,7 @@ def _tap_and_verify_bottom_add(
     for _ in range(2):
         frame = _tap(baas, tap_xy, wait_frames=1)
         ctx.invalidate_bottom()
-        frame, ok = _settle_if_needed(baas, ctx, frame, _present)
+        frame, ok = _settle_if_needed(baas, ctx, frame, _present, retries=_SLOT_SETTLE_RETRIES)
         if ok:
             return frame
     src_lbl = "ASSISTANT" if expect_assistant else "MY_STUDENTS"
@@ -740,6 +751,7 @@ def _reorder_via_page1_pins(
     baas: Any, ctx: _AssemblyContext, tab: SquadTab, target_uids: tuple[str, ...],
     *, already_pinned_cards: list[FormationSlotState] | None = None,
     extra_pin_card: FormationSlotState | None = None,
+    appended_idx: int | None = None,
 ) -> np.ndarray:
     """Reorder selected own slots via verified Page-1 pins with full-row retry verification."""
     cat = ctx.bank.catalog
@@ -759,6 +771,14 @@ def _reorder_via_page1_pins(
         return frame
 
     def _diff(cur_row: Sequence[FormationSlotState]) -> tuple[list[int], list[int]]:
+        if appended_idx is not None:
+            # Move only the displaced tail behind the newly styled student. Removing
+            # that student again could reset a form whose portrait cannot verify it.
+            tail = target_uids[appended_idx + 1:]
+            rotated = target_uids[:appended_idx] + tail + (target_uids[appended_idx],)
+            if not _row_matches_target_strict(cur_row, rotated, cat) or any(s.is_assistant for s in cur_row[appended_idx:]):
+                raise FormationError("REORDER_VERIFY_FAILED", f"Cannot safely restore compacted {tab} row.")
+            return list(range(appended_idx, len(rotated) - 1)), list(range(appended_idx + 1, len(rotated)))
         wrong = [
             i for i, s in enumerate(cur_row)
             if i != preserved_idx and (
@@ -802,7 +822,7 @@ def _reorder_via_page1_pins(
         if _row_matches_target_strict(row, target_uids, cat, preserved_assistant_idx=preserved_idx):
             return frame
         wrong, needed = _diff(row)
-        coords = [row[i].center for i in wrong if _is_slot_occupied(row[i])]
+        coords = [row[i].center for i in reversed(wrong) if _is_slot_occupied(row[i])]
         coords.extend((_require_pin(i).click_center or _require_pin(i).center) for i in needed)
         frame = _burst_tap(baas, coords, duration=0.10, settle_duration=0.18, wait_frames=1)
         ctx.invalidate_bottom()
@@ -811,6 +831,7 @@ def _reorder_via_page1_pins(
             lambda fr: _row_matches_target_strict(
                 ctx.row_of(fr, tab), target_uids, cat, preserved_assistant_idx=preserved_idx
             ),
+            retries=_SLOT_SETTLE_RETRIES,
         )
         if ok:
             return frame
@@ -953,7 +974,12 @@ def _borrow_from_assistant_tab(
 
     if expected_hole_check is not None:
         target_uids, borrow_idx, tail_placed = expected_hole_check
-        if not _verify_borrow_hole(ctx.row_of(frame, tab), target_uids, borrow_idx, cat, tail_placed=tail_placed):
+        frame, ok = _settle_if_needed(
+            baas, ctx, frame,
+            lambda fr: _verify_borrow_hole(ctx.row_of(fr, tab), target_uids, borrow_idx, cat, tail_placed=tail_placed),
+            retries=_SLOT_SETTLE_RETRIES,
+        )
+        if not ok:
             _append_unique(ctx.diag.borrow_failed_uids, borrow_uid)
             raise FormationError("BORROW_HOLE_VERIFY_FAILED", f"Expected empty hole at {tab}[{borrow_idx}] on Assistant frame.")
 
@@ -1094,6 +1120,7 @@ def _place_borrow_at_exact_slot(
         page1_cards, _ = _read_grid_pins(frame, ctx, tab, target_uid_by_bk, is_multipage=False)
         placeholder = select_safe_placeholder(page1_cards, target_key_set, cat, allow_reassign=resolved.allow_reassign)
 
+    prefix_pins: list[FormationSlotState] = []
     if placeholder is not None and placeholder.student_uid is not None:
         temp = list(target_uids)
         temp[want_b_idx] = placeholder.student_uid
@@ -1105,31 +1132,42 @@ def _place_borrow_at_exact_slot(
         frame, ok = _settle_if_needed(
             baas, ctx, frame,
             lambda fr: _verify_borrow_hole(ctx.row_of(fr, tab), target_uids, want_b_idx, cat, tail_placed=True),
+            retries=_SLOT_SETTLE_RETRIES,
         )
-        if not ok:
-            raise FormationError("BORROW_HOLE_VERIFY_FAILED", f"Removing placeholder at {tab}[{want_b_idx}] left no hole.")
-        return _borrow_from_assistant_tab(
-            baas, ctx, tab, borrow_uid, max_pages=max_pages, expected_hole_check=(target_uids, want_b_idx, True)
-        ), True
-
-    pin_by_key = _build_verified_pin_map(page1_cards, cat, target_uid_by_bk=target_uid_by_bk)
-    for i in range(want_b_idx):
-        if target_keys[i] not in pin_by_key:
-            raise FormationError("REORDER_PIN_MISSING", f"Verified Page-1 pin for {target_uids[i]} missing.")
-    frame = _clear_tabs_combined(baas, ctx, frame, (tab,))
-    if want_b_idx > 0:
-        coords = [pin_by_key[target_keys[i]].click_center or pin_by_key[target_keys[i]].center for i in range(want_b_idx)]
+        if ok:
+            return _borrow_from_assistant_tab(
+                baas, ctx, tab, borrow_uid, max_pages=max_pages, expected_hole_check=(target_uids, want_b_idx, True)
+            ), True
+        # A compacted row has no middle hole. Keep the verified prefix and
+        # remove the shifted own tail from right to left before borrowing.
+        row = ctx.row_of(frame, tab)
+        compact = target_uids[:want_b_idx] + target_uids[want_b_idx + 1:]
+        if not _row_matches_target_strict(row, compact, cat) or any(s.is_assistant for s in row):
+            raise FormationError("BORROW_HOLE_VERIFY_FAILED", f"Could not verify removal at {tab}[{want_b_idx}].")
+        coords = [s.center for s in reversed(row[want_b_idx:len(compact)])]
+    else:
+        pin_by_key = _build_verified_pin_map(page1_cards, cat, target_uid_by_bk=target_uid_by_bk)
+        for i, key in enumerate(target_keys[:want_b_idx]):
+            if key not in pin_by_key:
+                raise FormationError("REORDER_PIN_MISSING", f"Verified Page-1 pin for {target_uids[i]} missing.")
+            prefix_pins.append(pin_by_key[key])
+        frame = _clear_tabs_combined(baas, ctx, frame, (tab,))
+        coords = [pin.click_center or pin.center for pin in prefix_pins]
+    if coords:
         frame = _burst_tap(baas, coords, duration=0.10, settle_duration=0.18, wait_frames=1)
         ctx.invalidate_bottom()
         frame, ok = _settle_if_needed(
             baas, ctx, frame,
             lambda fr: _verify_borrow_hole(ctx.row_of(fr, tab), target_uids, want_b_idx, cat, tail_placed=False),
+            retries=_SLOT_SETTLE_RETRIES,
         )
         if not ok:
+            if not prefix_pins:
+                raise FormationError("BORROW_HOLE_VERIFY_FAILED", f"Could not clear the shifted tail at {tab}[{want_b_idx}].")
             frame = _clear_tabs_combined(baas, ctx, frame, (tab,))
-            for i in range(want_b_idx):
+            for i, pin in enumerate(prefix_pins):
                 frame = _tap_and_verify_bottom_add(
-                    baas, ctx, pin_by_key[target_keys[i]], tab, expect_assistant=False, target_uid=target_uids[i]
+                    baas, ctx, pin, tab, expect_assistant=False, target_uid=target_uids[i]
                 )
     frame = _borrow_from_assistant_tab(
         baas, ctx, tab, borrow_uid, max_pages=max_pages, expected_hole_check=(target_uids, want_b_idx, False)
@@ -1183,7 +1221,18 @@ def _left_panel_matches_exact(frame: np.ndarray, uid: str, ctx: _AssemblyContext
     )
 
 
-def _enforce_dual_forms(baas: Any, ctx: _AssemblyContext, resolved: ResolvedFormationSpec) -> list[str]:
+def _dual_slot(row: Sequence[FormationSlotState], uid: str, cat: IconCatalog) -> FormationSlotState:
+    matches = [
+        s for s in row if _is_slot_occupied(s) and _slot_matches_target_uid(s, uid, cat, exact_own_dual_form=False)
+    ]
+    if len(matches) != 1:
+        raise FormationError("DUAL_FORM_SLOT_MISSING", f"Cannot locate a unique slot for {uid}.")
+    return matches[0]
+
+
+def _enforce_dual_forms(
+    baas: Any, ctx: _AssemblyContext, resolved: ResolvedFormationSpec, reordered_tabs: list[str] | None = None,
+) -> list[str]:
     """Ensure every own dual-form student is on its exact target StyleId."""
     cat = ctx.bank.catalog
     switched: list[str] = []
@@ -1194,64 +1243,83 @@ def _enforce_dual_forms(baas: Any, ctx: _AssemblyContext, resolved: ResolvedForm
         if not dual_targets:
             continue
         frame = _current_frame(baas)
-        row = ctx.row_of(frame, tab)
-        pending: list[tuple[str, FormationSlotState]] = []
-        for uid in dual_targets:
-            bk = cat.dual_form_base_key(uid)
-            slot = next((s for s in row if s.student_uid and cat.dual_form_base_key(s.student_uid) == bk), None)
-            if slot is None:
-                raise FormationError("DUAL_FORM_SLOT_MISSING", f"Dual-form target {uid} missing from bar.")
-            ok = slot.is_assistant or (cat.dual_form_has_distinct_portraits(uid) and slot.student_uid == uid)
-            if not ok and not _left_panel_matches_exact(frame, uid, ctx):
-                pending.append((uid, slot))
-        if not pending:
-            continue
-        frame, _ = _ensure_my_students_tab(baas, ctx, frame)
-        frame, st = ensure_clean_compact_desc(baas, ctx.mode, server=ctx.server)
-        ctx.invalidate_bottom()
         target_uid_by_bk = {cat.dual_form_base_key(u): u for u in target_uids}
-        pins = _read_grid_pins(
-            frame, ctx, tab, target_uid_by_bk, is_compact=st.is_compact,
-            has_assistant_bar=st.has_assistant_bar, is_multipage=True,
-        )[1] if st.active_tab == tab else {}
-        if any(cat.dual_form_base_key(uid) not in pins for uid, _ in pending):
-            frame = reset_tab_scroll_to_top(baas, ctx.mode, tab, server=ctx.server, force_repin=True)
-            ctx.invalidate_bottom()
-            _, pins = _read_grid_pins(
-                frame, ctx, tab, target_uid_by_bk, is_compact=st.is_compact,
-                has_assistant_bar=st.has_assistant_bar, is_multipage=False,
-            )
-        for uid, slot in pending:
+        for uid in dual_targets:
+            slot = _dual_slot(ctx.row_of(frame, tab), uid, cat)
+            if slot.is_assistant or (cat.dual_form_has_distinct_portraits(uid) and slot.student_uid == uid):
+                continue
             if _left_panel_matches_exact(frame, uid, ctx):
                 continue
-            pin_card = pins.get(cat.dual_form_base_key(uid))
+
+            # A previous switch may have reordered the row or repinned the grid.
+            frame, _ = _ensure_my_students_tab(baas, ctx, frame)
+            frame, st = ensure_clean_compact_desc(baas, ctx.mode, server=ctx.server)
+            ctx.invalidate_bottom()
+            key = cat.dual_form_base_key(uid)
+            pins = _read_grid_pins(
+                frame, ctx, tab, target_uid_by_bk, is_compact=st.is_compact,
+                has_assistant_bar=st.has_assistant_bar, is_multipage=True,
+            )[1] if st.active_tab == tab else {}
+            if key not in pins:
+                frame = reset_tab_scroll_to_top(baas, ctx.mode, tab, server=ctx.server, force_repin=True)
+                ctx.invalidate_bottom()
+                _, pins = _read_grid_pins(
+                    frame, ctx, tab, target_uid_by_bk, is_compact=st.is_compact,
+                    has_assistant_bar=st.has_assistant_bar, is_multipage=False,
+                )
+            row = ctx.row_of(frame, tab)
+            slot = _dual_slot(row, uid, cat)
+            if slot.is_assistant or _left_panel_matches_exact(frame, uid, ctx):
+                continue
+            pin_card = pins.get(key)
             if pin_card is None:
                 raise FormationError("DUAL_FORM_PIN_MISSING", f"Verified Page-1 pin for {uid} not found.")
+
+            # A removal can leave a hole or shift the tail left. Require exactly
+            # the other students in order, including their ownership, in either case.
+            remaining = [s for s in row if s is not slot and _is_slot_occupied(s)]
+
+            def _removed(fr: np.ndarray) -> bool:
+                if not is_formation_screen(fr, ctx.mode, ctx.server):
+                    return False
+                occupied = [s for s in ctx.row_of(fr, tab) if _is_slot_occupied(s)]
+                return len(occupied) == len(remaining) and all(
+                    old.student_uid and old.is_assistant == cur.is_assistant
+                    and _slot_matches_target_uid(cur, old.student_uid, cat, exact_own_dual_form=False)
+                    for old, cur in zip(remaining, occupied)
+                )
+
             frame = _tap(baas, slot.center, wait_frames=1)
             ctx.invalidate_bottom()
-            frame, emptied = _settle_if_needed(
-                baas, ctx, frame,
-                lambda fr: any(s.slot_id == slot.slot_id and not _is_slot_occupied(s) for s in ctx.row_of(fr, tab)),
-            )
-            if not emptied:
+            frame, removed = _settle_if_needed(baas, ctx, frame, _removed, retries=_SLOT_SETTLE_RETRIES)
+            if not removed:
                 raise FormationError("DUAL_FORM_PANEL_OPEN_FAILED", f"Failed to unselect {slot.slot_id} for {uid}.")
             frame = _tap_and_verify_bottom_add(baas, ctx, pin_card, tab, expect_assistant=False, target_uid=uid)
             frame, pre_ok = _settle_if_needed(
-                baas, ctx, frame, lambda fr: match_left_panel_portrait(fr, uid, bank=ctx.bank, allow_same_family=True)
+                baas, ctx, frame, lambda fr: match_left_panel_portrait(fr, uid, bank=ctx.bank, allow_same_family=True),
+                retries=_SLOT_SETTLE_RETRIES,
             )
             if not pre_ok:
                 raise FormationError("DUAL_FORM_PANEL_MISMATCH", f"Left panel portrait did not match {uid}.")
+            current = _dual_slot(ctx.row_of(frame, tab), uid, cat)
+            if current.is_assistant:
+                raise FormationError("DUAL_FORM_PANEL_MISMATCH", f"Expected an own slot for {uid}.")
             frame, toggled = ensure_left_panel_dual_form(
-                baas, uid, server=ctx.server, mode=ctx.mode, bottom_slot_id=slot.slot_id, bank=ctx.bank
+                baas, uid, server=ctx.server, mode=ctx.mode, bottom_slot_id=current.slot_id, bank=ctx.bank
             )
             ctx.invalidate_bottom()
             frame, post_ok = _settle_if_needed(
-                baas, ctx, frame, lambda fr: match_left_panel_portrait(fr, uid, bank=ctx.bank, allow_same_family=False)
+                baas, ctx, frame, lambda fr: match_left_panel_portrait(fr, uid, bank=ctx.bank, allow_same_family=False),
+                retries=_SLOT_SETTLE_RETRIES,
             )
             if not post_ok:
                 raise FormationError("DUAL_FORM_SWITCH_FAILED", f"Left panel portrait mismatch for {uid} after toggle.")
             if toggled:
                 switched.append(uid)
+            if current.slot_id != slot.slot_id and (tab == "STRIKER" or resolved.strict_special_order):
+                frame = _reorder_via_page1_pins(baas, ctx, tab, target_uids, appended_idx=target_uids.index(uid))
+                if reordered_tabs is not None:
+                    _append_unique(reordered_tabs, tab)
     return switched
 
 
@@ -1357,7 +1425,7 @@ def assemble_team(
                     frame, reordered = _sync_clean_tab(baas, ctx, resolved, tab, max_pages=max_pages_per_tab)
                     if reordered:
                         reordered_tabs.append(tab)
-        switched_dual_forms = _enforce_dual_forms(baas, ctx, resolved)
+        switched_dual_forms = _enforce_dual_forms(baas, ctx, resolved, reordered_tabs)
         cur_frame = _current_frame(baas)
         _check_formation_screen(cur_frame, resolved.mode, srv)
         if detect_has_assistant_bar(cur_frame, resolved.mode):

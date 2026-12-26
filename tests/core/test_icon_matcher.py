@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from core.config.config_set import ConfigSet
+from core.config.default_config import STATIC_DEFAULT_CONFIG
 from core.matcher import (
     ASSETS_ROOT,
     AmbiguousDualFormError,
@@ -22,11 +22,14 @@ from core.matcher import (
     is_dimmed_student_card,
     read_candidate_grid,
 )
+from core.matcher import formation_ops as ops, formation_planner as planner
+from core.matcher.catalog import MatcherBank
 from core.matcher.formation_matcher import (
     BottomBarState,
     FormationSlotState,
     ScrollbarState,
     StartSkillTrayState,
+    ToolbarState,
     is_start_skill_tray_matching,
 )
 from core.matcher.formation_ops import (
@@ -135,8 +138,7 @@ def test_static_mask_dimensions_and_counts():
 
 
 def test_catalog_covers_all_legacy_crafting_keys():
-    ConfigSet._init_static_config()
-    legacy_keys = set(ConfigSet.static_config.create_material_information.keys())
+    legacy_keys = set(json.loads(STATIC_DEFAULT_CONFIG)["create_material_information"])
     assert len(legacy_keys) == 157
 
     cat = IconCatalog()
@@ -654,3 +656,182 @@ def test_distinct_portrait_dual_form_intermediate_vs_final_invariants():
     resolved = resolve_formation_spec(FormationSpec(strikers=["student:10143", aru], specials=[ako]), cat)
     final_bb = _bb(own_sibling, [_slot("B0", ako, squad_type="Support"), _slot("B1", squad_type="Support")])
     assert _err_code(verify_final_bottom_bar, final_bb, resolved, cat) == "FINAL_VERIFY_FAILED"
+
+
+class _FormationBar:
+    """Replay bottom-slot and card taps with a reused screenshot buffer."""
+
+    def __init__(self, monkeypatch, row, cards, *, compact, unreadable_frames=2):
+        self.row = list(row)
+        self.cards = cards
+        self.compact = compact
+        self.unreadable_frames = unreadable_frames
+        self.ripple = 0
+        self.removed = []
+        self.assistant = None
+        self.specials = []
+        self.latest_img_array = np.zeros((720, 1280, 3), dtype=np.uint8)
+        toolbar = ToolbarState("STRIKER", False, True, True, has_assistant_bar=True)
+        monkeypatch.setattr(planner, "is_formation_screen", lambda *_: True)
+        monkeypatch.setattr(planner, "detect_has_assistant_bar", lambda *_: True)
+        monkeypatch.setattr(planner, "read_top_source_tab", lambda *_: "MY_STUDENTS")
+        monkeypatch.setattr(planner, "read_toolbar_state", lambda *_: toolbar)
+        monkeypatch.setattr(planner, "ensure_clean_compact_desc", lambda *a, **k: (self.latest_img_array, toolbar))
+        monkeypatch.setattr(planner, "reset_tab_scroll_to_top", lambda *a, **k: self.latest_img_array)
+        monkeypatch.setattr(planner, "read_bottom_bar", self.read_bar)
+        monkeypatch.setattr(planner, "read_candidate_grid", lambda *a, **k: (self.grid(), {}))
+
+    def get_screenshot_array(self):
+        self.latest_img_array[0, 0, 0] = self.ripple > 0
+        self.ripple = max(0, self.ripple - 1)
+        return self.latest_img_array
+
+    def click(self, index, grid, **kwargs):
+        if grid:
+            uid = self.cards[index]
+            assert uid not in self.row
+            self.row[self.row.index(None)] = uid
+            return
+        uid = self.row[index]
+        assert uid and uid != self.assistant
+        self.removed.append(uid)
+        if self.compact:
+            self.row.pop(index)
+            self.row.append(None)
+        else:
+            self.row[index] = None
+        self.ripple = self.unreadable_frames
+
+    def read_bar(self, frame, *args, **kwargs):
+        slots = []
+        for i, uid in enumerate(self.row):
+            if uid is None and frame[0, 0, 0]:
+                slot = _slot(f"F{i}", occupied=True, status="UNKNOWN")
+            else:
+                slot = _slot(f"F{i}", uid, is_assistant=bool(uid and uid == self.assistant))
+            slot.center = (i, 0)
+            slots.append(slot)
+        return _bb(slots, self.specials)
+
+    def grid(self):
+        cards = []
+        for i, uid in enumerate(self.cards):
+            card = _slot(f"C{i}", uid, is_selected=uid in self.row)
+            card.click_center = (i, 1)
+            cards.append(card)
+        return cards
+
+
+@pytest.mark.parametrize("compact", [False, True], ids=["hole", "left-shift"])
+def test_middle_dual_form_uses_current_slot_and_preserves_strict_order(monkeypatch, compact):
+    strikers = ("student:10100", "student:10135", "student:10099", "student:10129")
+    specials = ("student:20051", "student:20058")
+    # Both forms share the same recognized portrait.
+    row = [*strikers[:2], "student:10098", strikers[3]]
+    bar = _FormationBar(monkeypatch, row, row, compact=compact)
+    bar.specials = [_slot("B0", specials[0]), _slot("B1", specials[1], is_assistant=True)]
+    monkeypatch.setattr(planner, "has_left_panel_style_button", lambda _: False)
+    monkeypatch.setattr(planner, "match_left_panel_portrait", lambda *a, **k: True)
+    checked = []
+
+    def switch(baas, uid, *, bottom_slot_id, **kwargs):
+        checked.append((uid, bottom_slot_id))
+        return baas.latest_img_array, True
+
+    monkeypatch.setattr(planner, "ensure_left_panel_dual_form", switch)
+    spec = FormationSpec(strikers, specials, borrow=specials[1], strict_special_order=False)
+    result = assemble_team(bar, spec, server="Global", bank=MatcherBank())
+    assert result.ok, result.error_message
+    assert checked == [(strikers[2], "F3" if compact else "F2")]
+    assert result.strikers == row and result.borrowed_slot_id == "B1"
+    assert result.switched_dual_forms == [strikers[2]]
+    assert result.reordered_tabs == (["STRIKER"] if compact else [])
+    assert bar.removed == ([row[2], row[3]] if compact else [row[2]])
+
+
+def test_compacted_dual_form_never_removes_displaced_assistant(monkeypatch):
+    bank = MatcherBank()
+    ctx = planner._AssemblyContext("qf", "Global", bank)
+    targets = ("student:10100", "student:10135", "student:10099", "student:10129")
+    bar = _FormationBar(monkeypatch, [*targets[:2], targets[3], targets[2]], targets, compact=True)
+    bar.assistant = targets[3]
+    assert _err_code(
+        planner._reorder_via_page1_pins, bar, ctx, "STRIKER", targets, appended_idx=2,
+    ) == "REORDER_VERIFY_FAILED"
+    assert not bar.removed
+
+
+@pytest.mark.parametrize("layout", ["hole", "left-shift", "unresolved"])
+def test_middle_borrow_requires_verified_hole_before_assistant(monkeypatch, layout):
+    bank = MatcherBank()
+    ctx = planner._AssemblyContext("qf", "Global", bank)
+    a, b, borrow, tail = "student:10123", "student:10014", "student:10141", "student:10045"
+    spec = resolve_formation_spec(FormationSpec((a, b, borrow, tail), (), borrow=borrow), bank.catalog)
+    placeholder = "student:10129"
+    bar = _FormationBar(
+        monkeypatch, [a, b, tail, None], [a, b, tail, placeholder, borrow],
+        compact=layout == "left-shift", unreadable_frames=20 if layout == "unresolved" else 2,
+    )
+    switches = []
+
+    def source(baas, mode, tab, **kwargs):
+        switches.append(tab)
+        if tab == "ASSISTANT":
+            assert baas.row == [a, b, None, None if baas.compact else tail]
+            baas.assistant = borrow
+            baas.ripple = 2
+        return baas.get_screenshot_array()
+
+    def pages(baas, *args, source_tab, **kwargs):
+        cards = baas.grid()
+        sb = ScrollbarState(False, 0, 100, None, None, True, True, 0.0)
+        yield 0, baas.latest_img_array, sb, [cards[-1] if source_tab == "ASSISTANT" else cards[2]]
+
+    monkeypatch.setattr(planner, "ensure_source_tab", source)
+    monkeypatch.setattr(planner, "iter_candidate_pages", pages)
+    args = (bar, ctx, spec, "STRIKER", borrow)
+    if layout == "unresolved":
+        assert _err_code(
+            planner._place_borrow_at_exact_slot, *args, strict_order=True, max_pages=1,
+        ) == "BORROW_HOLE_VERIFY_FAILED"
+        assert not switches
+        return
+    frame, _ = planner._place_borrow_at_exact_slot(*args, strict_order=True, max_pages=1)
+    assert switches == ["ASSISTANT", "MY_STUDENTS"]
+    assert a not in bar.removed and b not in bar.removed
+    assert verify_final_bottom_bar(ctx.read_bottom(frame), spec, bank.catalog) == (borrow, "F2")
+
+
+@pytest.mark.parametrize(("frames", "success", "expected_taps"), [
+    (["outer"], True, 1),
+    (["modal", "modal", "header", "outer"], True, 1),
+    (["modal", "modal", "blank", "outer"], True, 1),
+    (["modal"] * 6 + ["outer"], True, 2),
+    (["popup"], False, 1),
+    (["header", "modal", "modal", "modal"], False, 1),
+    (["modal"] * 12, False, 3),
+])
+def test_confirm_waits_for_positive_exit_without_blind_retap(monkeypatch, frames, success, expected_taps):
+    states = iter(["modal", *frames])
+    taps = []
+
+    class Replay:
+        def click(self, *args, **kwargs):
+            taps.append(args)
+
+        def get_screenshot_array(self):
+            self.state = next(states)
+            return np.zeros((720, 1280, 3), dtype=np.uint8)
+
+    baas = Replay()
+    monkeypatch.setattr(ops, "is_formation_screen", lambda *_: baas.state == "modal")
+    monkeypatch.setattr(ops, "is_outer_formation_screen", lambda *_: baas.state == "outer")
+    monkeypatch.setattr(ops, "is_transition_or_blank_frame", lambda *_: baas.state == "blank")
+    monkeypatch.setattr(ops, "has_modal_header_chrome", lambda *_: baas.state == "header")
+    monkeypatch.setattr(ops, "is_start_skill_popup_open", lambda *_: baas.state == "popup")
+    monkeypatch.setattr(ops, "is_filter_popup_open", lambda *_: False)
+    if success:
+        assert ops.close_formation_modal(baas, confirm=True, server="Global")
+    else:
+        assert _err_code(ops.close_formation_modal, baas, confirm=True, server="Global") == "CONFIRM_FAILED"
+    assert len(taps) == expected_taps

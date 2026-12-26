@@ -937,18 +937,18 @@ def close_formation_modal(
         return True
     target_xy, attempts = (MODAL_CONFIRM_XY if confirm else MODAL_CLOSE_XY), max(1, max_retries)
     for _ in range(attempts):
-        cur = _settle_transition_frame(baas, _tap(baas, target_xy, wait_frames=1))
-        if _is_valid_modal_exit_frame(cur, mode, srv):
-            return True
-        if is_formation_screen(cur, mode, srv):
-            cur = _settle_transition_frame(baas, _current_frame(baas, refresh=True))
+        cur = _tap(baas, target_xy, wait_frames=1)
+        # The closing animation can still match the whole modal. Only repeat
+        # a tap if the same modal stayed positively visible throughout.
+        still_open = True
+        for sample in range(_TRANSITION_SETTLE_FRAMES + 1):
+            if sample:
+                cur = _current_frame(baas, refresh=True)
             if _is_valid_modal_exit_frame(cur, mode, srv):
                 return True
-            if is_formation_screen(cur, mode, srv):
-                continue
-        if not (is_transition_or_blank_frame(cur) or is_start_skill_popup_open(cur)
-                or is_filter_popup_open(cur) or has_modal_header_chrome(cur)):
-            if _is_valid_modal_exit_frame(_settle_transition_frame(baas, _current_frame(baas, refresh=True)), mode, srv):
-                return True
-        raise FormationError(code, f"Unexpected, blank, or popup frame after {action}; refusing to repeat.", details)
+            if is_start_skill_popup_open(cur) or is_filter_popup_open(cur):
+                raise FormationError(code, f"Popup after {action}; refusing to repeat.", details)
+            still_open = still_open and is_formation_screen(cur, mode, srv)
+        if not still_open:
+            raise FormationError(code, f"Unexpected or blank frame after {action}; refusing to repeat.", details)
     raise FormationError(code, f"Formation modal remained open after {action} ({attempts} attempts).", details)
