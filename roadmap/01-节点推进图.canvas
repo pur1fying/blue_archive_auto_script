@@ -87,7 +87,7 @@
     {
       "id": "node-cpp-battle-recorder-tools",
       "type": "text",
-      "text": "### [[cpp-battle-recorder-tools|自动战斗 720p 无损录制器、30 FPS 定频吐帧与截图压测套件]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (2/4)\n\n- 已落地 `BAASWaitTimer`/`BAASNpyIO`/`BAASPacedFrameStream` 与严格 720p 三模式录制及压测 CLI（16/16 CTest + 10 万帧 2ms 互通）\n- 待实机压测 `nemu`/`adb`/`scrcpy`、采集 P0 难例并落地 `baas_battle_prelabel`",
+      "text": "### [[cpp-battle-recorder-tools|自动战斗 720p 无损录制器、30 FPS 定频吐帧与截图压测套件]]\n`P1` `@pur1fy` `BAAS_Cpp` · 进行中 (4/6)\n\n- 联合预标与像素精修，14 工具只允许机器提交草稿\n- 待补三服采集与完整黄金评测",
       "x": 556,
       "y": 1064,
       "width": 360,
@@ -225,7 +225,7 @@
     {
       "id": "node-tauri-autofight-workbench",
       "type": "text",
-      "text": "### [[tauri-autofight-workbench|AutoFight 状态图工作台、Contract A 实时覆盖与总力战轴绑定]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (5/7)\n\n- 状态图、Contract A 高亮与 Trigger 通道迁移已落地 (`4ff82ed`)\n- 待同步 `upstream/dev` (#173–#188) 并联调事件推送",
+      "text": "### [[tauri-autofight-workbench|AutoFight 状态图工作台、Contract A 实时覆盖与总力战轴绑定]]\n`P0` `@pur1fy` `baas-tauri` · 进行中 (6/8)\n\n- 标注台支持原框与估计对照，逐框核验后单帧采纳\n- 待上游合流与事件联调",
       "x": 556,
       "y": 2440,
       "width": 360,
@@ -324,7 +324,7 @@
     {
       "id": "node-baas-wiki-autofight-updater-docs",
       "type": "text",
-      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (3/6)\n\n- 已提交中英 BAAS_APP CLI、图标匹配参考页（`dba7801`）与精简 7 项总力战 `combat.mdx`（`pur1fy_dev` @ `7c56ebd`，Ref #244）\n- 待合流 `dev`、补双 SHA 文档并迁移 14 篇旧轴文档",
+      "text": "### [[baas-wiki-autofight-updater-docs|总力战/BAAS_Cpp/双 SHA 更新器文档合流与旧版自动战斗文档迁移]]\n`P1` `@pur1fy` `baas-tauri` · 进行中 (4/7)\n\n- 已补标注校准与中英 `yolo-training.mdx` + `AGENTS.md`（229 页构建通过）\n- 待同步更新器和旧轴文档",
       "x": 1056,
       "y": 3396,
       "width": 360,
@@ -450,17 +450,17 @@
     {
       "id": "node-yolo-character-detection-dataset",
       "type": "text",
-      "text": "### [[yolo-character-detection-dataset|YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集]]\n`P1` `@pur1fy` `BlueArchive-YOLO-CharacterDetection-dataset` · 待开发 · 已就绪 (0/3)\n\n- 仅 YOLO（OCR 暂不建数据集）：扩充新学生/Boss 与特效难例\n- 会话级防泄漏切分、`data.yaml` 兼容治理与黄金评测集冻结",
+      "text": "### [[yolo-character-detection-dataset|YOLO 角色/Boss 检测数据集扩充、标注治理与黄金评测集]]\n`P1` `@pur1fy` `BlueArchive-YOLO-CharacterDetection-dataset` · 进行中 (2/5)\n\n- 24 帧校准、7 帧回归、30 帧按录像隔离盲测\n- 落地离线粗定位派生导出（`0: student`/条件 `1: stu_h_bar`），逐帧核验并冻结黄金集",
       "x": 56,
       "y": 6264,
       "width": 360,
       "height": 220,
-      "color": "3"
+      "color": "5"
     },
     {
       "id": "node-ai-yolo-train-rect-input",
       "type": "text",
-      "text": "### [[ai-yolo-train-rect-input|YOLO 模型迭代训练（架构升级、16:9 矩形输入与 QAT 预研）]]\n`P1` `@pur1fy` `BAAS_Cpp` · 待开发 · 等待上游 (0/3)\n\n- 对比 YOLOv8/11 与单模型/Boss 分域，导出 `640×384` 矩形输入\n- 预研 QAT 量化保底配方并校验 `generate_resources.py` 兼容",
+      "text": "### [[ai-yolo-train-rect-input|YOLO 模型迭代训练（架构升级、16:9 矩形输入与 QAT 预研）]]\n`P1` `@pur1fy` `BAAS_Cpp` · 待开发 · 等待上游 (0/4)\n\n- 已归档两轮双轨矩阵（`YOLO26n/s+11s` / `YOLO26m/-p2`）与 Slurm/增强/量化规范\n- 待推进 `640×384` 训练、Unseen Holdout 与 6 方案量化验收",
       "x": 556,
       "y": 6264,
       "width": 360,

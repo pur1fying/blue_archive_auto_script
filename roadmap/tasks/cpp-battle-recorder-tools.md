@@ -11,7 +11,7 @@ priority: P1
 ready: true
 deps:
   - "[[cpp-arch-workflow-core]]"
-updated: 2026-12-11
+updated: 2026-12-26
 tags:
   - baas-roadmap
   - p1
@@ -21,22 +21,29 @@ tags:
 
 ## 当前上下文与卡点
 
-- **代码现状（基于 `BAAS_Cpp` `pur1fy_dev` @ `f39c1ca`，工作区待提交）**：建立在 Plan B `ScreenshotFrame` / `FramePool` 与 AVX2 `NemuPixelConvert` 之上，完成了零 `.clone()` 录制与定频吐帧 M1 全套基础设施：
-  - **Layer 1（`BAAS::Util`）**：从 `BAASNemu.cpp` 上提共享 `BAASWaitTimer`（Win10+ `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` + 可选亚毫秒自旋收尾）；新增零第三方依赖、无 pickle 标准 NumPy v1.0 `.npy` 读写器 `BAASNpyIO`（10 种数值 dtype、1D/2D/3D、原子替换）；扩展 `FramePool::set_max_idle()`；
-  - **Layer 2（`BAAS::Device`）**：新增可复用 `BAASPacedFrameStream`（支持 `10/20/30` 等自定义 FPS 纳秒级绝对节拍、`Skip-to-Next-Slot` 超时跳过、Scrcpy `O(1)` 指针判重 + Nemu/LDOpenGL/Adb AVX2 `memcmp` 逐字节判重、FIFO 队列与 `latest_only` 双消费模式）及 `BAASScreenshot::set_native_pool_capacity()`；
-  - **Layer 3/4（独立开发工具 `BUILD_BAAS_TOOLS=ON` / `conan-windows-msvc-release-tools`，零污染 `BAAS_APP.exe`）**：落地 `AsyncPngWriter`（多线程 `PNG_COMPRESSION=1` + 默认 `1024 MiB` 有界非阻塞背压）、`TimelineJournal`（48B 定长崩溃保护日志 → 原子编译 8 个 `timeline/*.npy` 与 `dataset_manifest.json`）、`BattleFrameRecorder`（严格强制 `1280×720`、`session`/`ring_clip`/`still` 三模式、分辨率突变安全封存、`--recover` 崩溃恢复），以及纯 CLI/控制台工具 `baas_screenshot_bench.exe` 与 `baas_battle_collector.exe`。
+- **2026-12-26 双目标校准**。基于 `BAAS_Cpp@22982e5` 的本地改动，标注后端 65 项测试通过。回环 8765 与 stdio 已验收 14 个工具，耶索德 f=43 的第 3 条从 [453,518,515,525] 精修到 [453,519,515,527]。未合入。
+
+- **代码现状（基于 `BAAS_Cpp` `pur1fy_dev` @ `22982e5`）**：建立在 Plan B `ScreenshotFrame` / `FramePool` 与 AVX2 `NemuPixelConvert` 之上，完成了零 `.clone()` 录制、定频吐帧与 **ROS 2 MCAP + Protobuf3 零 JSON 存储升级**：
+  - **Layer 1（`BAAS::Util`）**：共享 `BAASWaitTimer`、零依赖 `.npy` 读写器 `BAASNpyIO`、`FramePool::set_max_idle()`；
+  - **Layer 2（`BAAS::Device`）**：可复用 `BAASPacedFrameStream`（`10/20/30` 自定义 FPS 绝对节拍、`Skip-to-Next-Slot`、指针/`memcmp` 判重）及 `BAASScreenshot::set_native_pool_capacity()`；
+  - **Layer 3/4（独立开发工具 `BUILD_BAAS_TOOLS=ON` / `conan-windows-msvc-release-tools`，零污染 `BAAS_APP.exe`）**：
+    - **零传递依赖 Conan 私有配方**：新增 `baas-mcap/2.2.0`（header-only + `MCAP_COMPRESSION_NO_LZ4/ZSTD`）与 `baas-protobuf/3.21.12`（`protobuf_WITH_ZLIB=OFF`、零 Abseil、`protoc` + `libprotobuf`），仅 `use_battle_tools=True` / `BUILD_BAAS_TOOLS=ON` 引入并隔离到 `build/conan/windows-msvc-release-tools/`，常规 `BAAS_APP`/OCR/Android/默认 `ctest` 保持 `--no-remote` 且零依赖；
+    - **ROS 2 MCAP + Protobuf3 存储契约**：新增精简 `baas_battle_recording.proto`（`SampleMetadata`、`TimelineIndex`、`BattleLabelTable`、`DatasetIndex`）、手写 ~35 行 OMG CDR1-LE `Ros2CdrEncoder`（`sensor_msgs/msg/CompressedImage`，免 `fast-cdr`）、多线程乱序编码 + 有序提交的 `McapRos2Writer`（`Compression::None` 未压缩 Chunk + 精确 PNG 字节偏移追踪，内嵌 `baas/sample_meta.pb` 与 `baas/timeline_index.pb` Attachment 并输出标准 ROS 2 `metadata.yaml`）、`McapDatasetTools`（原子更新 `dataset_index.pb` 与 `--pack-png-sample` 存量无损打包）以及 `baas_battle_collector`（默认 `--storage mcap`、`--package` 与 Winsock/`GameServer::init` 修复）；
+    - **Python 消费端**：新增 `apps/tools/battle_recorder/python/mcap_dataset_reader.py`（纯 stdlib MCAP Footer/AttachmentIndex + `mmap` $O(1)$ 直读，免外部 `mcap` 包）与 `export_yolo_split.py`（按去重关键帧 + CSR YOLO 框流式导出 Ultralytics 数据集）。
 - **已通过验收**：
-  - `conan-windows-msvc-release-tools` 51/51 目标零警告编译、`baas_screenshot_bench --help` 与 `baas_battle_collector --help` 通过；
-  - `conan-windows-msvc-release-baas -DBUILD_TESTING=ON` **16/16 CTest 全绿**（含新增 `BAAS_battle_recorder_test` 7 大测试组，覆盖 30 FPS 超时跳过、720p 强校验、去重、`ring_clip`、`still`、背压丢帧、分辨率突变封存与崩溃日志恢复），`dumpbin /dependents BAAS_APP.exe` 证实零工具/benchmark 依赖；`conan-windows-msvc-release-benchmarks` 同步重编通过；
-  - **10 万帧 C++ → Python `np.memmap` 跨语言互通实测**：C++ `--recover` 100,000 行日志写 8 个 `.npy`（`3.82 MiB`）仅 **`70.01 ms`**，Python `np.load(..., mmap_mode='r', allow_pickle=False)` 全开 8 文件仅 **`1.94 ms`**，96 帧窗口切片仅 **`0.029 ms`**。
-- **剩余缺口**：待在 MuMu 12（游戏 60 FPS）实跑 `baas_screenshot_bench` 采集 `nemu`/`adb`/`scrcpy` 真实 10/20/30 FPS 压测基线并按剧本采齐 P0 亮背景/强特效/五服数据；待落地 `baas_battle_prelabel`（预标注直接初始化 `labels/*.npy` + `review_flags` + v5 位图）与旧库 5,953 张图冷启动导入，回接 [[cpp-simd-hotpath-production]] 的 SkillName 真机准确率验收。
+  - `conan-windows-msvc-release-tools` 60/60 零报错编译，新增 `BAAS_mcap_recorder_test` **5/5 测试组全绿**（CDR1 对齐往返、MCAP 去重/O(1) 偏移与 `McapReader` 逐字节比对、多 Chunk 高熵帧、`--pack-png-sample` 逐字节无损、10w 帧/50w YOLO 框 `BattleLabelTable` 写 `8.35 ms` / 读 `20.07 ms` / `12.87 MiB`）；
+  - `conan-windows-msvc-release-baas`（不含 Protobuf/MCAP 工具链）重新编译并跑通 `BAAS_battle_recorder_test` **7/7 全绿**，证实生产构建零污染；
+  - 国服 Yesod Extreme 零票模拟战首批 3 组 30 FPS 实采样本（`b01`/`b02`/`b03`，`2,853` 帧 / `2,787` 张无损 PNG / `2.48 GiB`）已通过 `--pack-png-sample` 转为标准 `.mcap + metadata.yaml + dataset_index.pb`，Python `McapBattleSample` 实测 **932 MiB 单包打开 `0.48 ms`、末帧 `mmap` 切片 `0.39 ms`、2,787/2,787 张 PNG 逐字节 100% 一致**，`export_yolo_split.py` 端到端通过。
+- **剩余缺口**：待用户释放模拟器后修复 PR #684 国服 4 处编队边界 Bug 并继续三服（CN/JP/Global，总力战 3 槽 + 制约解除决战 5 槽）原生 MCAP 采集；待落地预标初始化写入 `labels.pb` 并回接 [[cpp-simd-hotpath-production]] / [[yolo-character-detection-dataset]]。
 
 ## 子任务清单
 
+- [x] MCP 已接入学生与血条联合预标、像素对照、覆盖核查和逐帧人工采纳门禁
 - [x] 落地 Layer 1 `BAASWaitTimer` / `BAASNpyIO`（无 pickle 标准 `.npy`）、`FramePool::set_max_idle` 与 Layer 2 `BAASPacedFrameStream`（自定义 FPS 绝对节拍、`Skip-to-Next-Slot`、指针/`memcmp` 判重）
 - [x] 落地 Layer 3/4 `BattleFrameRecorder`（严格 720p、`session`/`ring_clip`/`still` 三模式、1024 MiB 背压、48B 崩溃日志恢复）、`baas_screenshot_bench` 与 `baas_battle_collector`，通过 `BUILD_BAAS_TOOLS` 隔离构建、16/16 CTest 与 10 万帧 Python `np.memmap` 互通实测
-- [ ] 在 MuMu 12（60 FPS）实机运行 `baas_screenshot_bench` 获取 `nemu`/`adb`/`scrcpy` 10/20/30 FPS 稳定性基线，并按零票模拟战剧本采集 P0 亮背景/强特效/五服数据
-- [ ] 落地 `baas_battle_prelabel`（预标直接写入 `labels/*.npy` 初始值 + `review_flags` 与 v5 位图）及旧库 5,953 张图冷启动导入，回接 SkillName / Cost / OCR 离线评测
+- [x] 落地工具链隔离私有 Conan 配方（`baas-mcap/2.2.0`、`baas-protobuf/3.21.12`，0 传递依赖）、手写 CDR1 编码器、ROS 2 MCAP + `metadata.yaml` + Protobuf3 列式索引/标注契约、`--pack-png-sample` 及 Python O(1) `mmap`/YOLO 导出工具（`McapRecorderTest` 5/5 + `BattleRecorderTest` 7/7 + 2,787 张实采 PNG 逐字节验证通过）
+- [ ] 在 MuMu 12（60 FPS）补齐三服（CN/JP/Global，总力战 3 槽 + 制约解除 5 槽）零票模拟战原生 MCAP 数据采集与压测基线
+- [ ] 落地预标直接写入 `labels.pb` 初始值与旧库 5,953 张图导入，回接 SkillName / Cost / OCR 与 YOLO 离线评测
 
 ## 关联节点
 

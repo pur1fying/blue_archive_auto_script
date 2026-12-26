@@ -10,7 +10,7 @@ status: in_progress
 priority: P0
 ready: true
 deps: []
-updated: 2026-12-23
+updated: 2026-12-26
 tags:
   - baas-roadmap
   - p0
@@ -32,6 +32,8 @@ tags:
   - **学生练度全量扫描、Canonical 720p 双视图与 5 服 `student/` 模板（2026-12-23，分支 `student_status_scan_report` @ `54058ba99` 已合入 `feat/auto-formation` @ `ca9ceb8e2`，并提交 `dc3edb2d1` 标准化 8 个制造旧拼写键）**：新增 `core/device/resolution.py::to_canonical_720p()` 与 `Baas_thread.get_canonical_frame()` 按帧惰性 720p 视图（零破坏 `latest_img_array`/`ratio`，接入 `compare_image`/`resize_ss_image`）、下沉无状态区域色值与帧差原语至 `core/color.py`/`core/image.py`，并落地 `core/student_status/` + `module/student_status_scan.py` 仅培养项 JSON 扫描器与全 5 服无损实截 `student/{roster-menu,all-tab-selected,detail-basic-info}.png`（共 15 张 PNG + 5 份 `x_y_range/student.py`，`sim=1.0000`）；同期 `dc3edb2d1` 将 `STATIC_DEFAULT_CONFIG` 中 8 个制造材料历史拼写/大小写键对齐为 SchaleDB 标准名并移除 `LEGACY_CRAFTING_KEY_OVERRIDES`。实机全量扫描验收：国际服 `Global_zh-tw` **145/145 映射（0 未映射，40.8s）**、日服 `JP` **215/215 映射（0 未映射，119.3s）**，均完整绕回 `wrapped_to_first_student`；合后 `pytest tests/core` **93/93 通过（7 skipped）**、`test_ocr_evidence` 9/9 通过。
   - **`x_y_range` 尺寸不匹配与下划线违规**：`Global_zh-tw` `main_page/news`(32×29 vs 46×42) & `arena/edit-force`(152×28 vs 151×28)；`Global_ko-kr` `group/join-club`(110×35 vs 124×29)、`shop/refresh-unavailable-notice`(162×33 vs 408×69)、`main_page/insufficient-inventory-space`(406×62 vs 346×62)；以及 5 服 `create/` 批量 1–14px 偏差（CN 3 / JP 11 / Global 各 17 张）与 `CN/cafe/happy_face1..4.png` 下划线命名。
 - **采集红线**：须使用 `nemu`/`adb`/`uiautomator2` 无损 `1280×720`（禁用 `scrcpy`），**未经明确许可严禁跨服直接复制模板**，严禁留临时/备份 PNG。
+
+- **2026-12-26 自动编队实机压测与容错加固（`feat/auto-formation` 本地未提交）**：国服 24 轮 `QF 4+2` + `FRR 6+4` 随机换队 + 点击失效注入（单丢点/3 连丢点/20% 随机丢点）实测暴露并修复 6 项实机 Bug（起始技能主槽按物理槽序重排、FRR 5 槽托盘 `x0=268/pitch=86`、起始技能右页滚动位置记忆、Cancel `(516,588)` 点击涟漪洗白 `F5` 红条、选择/滚动条 3 连丢点重试不足与 CN 滚动条绿勾干扰），并新增 O(1) 原地重排快路径与点击等待精简；实测通过率由 **`16/24 (66.7%)` → `24/24 (100.0%)`**，正常换队 `-24.0%`、纯重排 `-70.8% (QF) / -62.7% (FRR)`，`pytest tests/core` **97 passed, 0 failed**。
 
 ## 子任务清单
 
