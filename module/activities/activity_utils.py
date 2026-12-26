@@ -109,6 +109,19 @@ def to_activity(self, region=None, skip_first_screenshot=False):
     }
     if self.server == "CN" and is_android_native_capture():
         img_possibles["activity_reward-acquired"] = rgb_possibles["reward_acquired"]
+
+    # Lobby pop-ups: dismiss main-page pop-ups that block entering activity on CN
+    # (mirrors SERVER_MAIN_PAGE_IMG_REACTIONS['CN'], excluding auth-timeout notice)
+    if self.server == "CN":
+        img_possibles.update(
+            {
+                "main_page_news": (1142, 104),
+                "main_page_news2": (1142, 104),
+                "main_page_event-ending-notice": (925, 119),
+                "main_page_net-work-unstable": (753, 500),
+                "main_page_fail-to-load-game-resources": (740, 437),
+            }
+        )
     img_ends = "activity_menu"
     picture.co_detect(self, None, rgb_possibles, img_ends, img_possibles, skip_first_screenshot=skip_first_screenshot)
     if region is None:

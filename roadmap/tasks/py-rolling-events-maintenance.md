@@ -27,12 +27,14 @@ tags:
 - **回归套件缺口**：`AGENTS.md` §7 提及的 `tests/service/`、`tests/core/test_task_retry.py`、`tests/core/ocr/` 在当前 `master` 上尚不存在（历史仅存于旧服务分支 `8c861fc24`），需结合 [[py-workflows-api-events]] 一并补齐使文档内测试命令全量可跑通。
 
 - **国服活动入口核对**（基于 `0c8d5ad2`，关联 #549）：MuMu 实机大厅轮播在 6.72 秒内匹配当期图标和横幅，测试在点击前停止。上期、混合与单入口回放均跳过。两处同时保留旧活动时仍需核对开放时间。
+- **国服 `to_activity` 大厅弹窗处理**：在 `to_activity` 的 `co_detect` 中为 CN 前置 `main_page_news`/`news2`/`event-ending-notice`/`net-work-unstable`/`fail-to-load-game-resources` 点击项（坐标同 `SERVER_MAIN_PAGE_IMG_REACTIONS['CN']`，不含认证超时弹窗，后者仍由默认 `recover_on_auth_timeout=True` 处理），全部复用已有 CN 模板与 `x_y_range`，不新增图像资产。
 
 ## 子任务清单
 
 - [x] 维持 `activity_utils.py` 统一活动框架与 CN/JP/Global 周期活动/主线/区域常态更新（最新 `bdbc5dd68` #650）
 - [x] 接管已选中的活动 Quest 列表，复用现有的星级、挑战与体力检查（Kiramei/baas-tauri#243）
 - [x] 国服通用活动流程从大厅进入前核对图标和横幅，25 秒内未能确认则跳过
+- [x] 国服 `to_activity` 进入活动菜单时关闭大厅公告/活动结束/网络弹窗，避免被弹窗遮挡导致 600s 静默超时
 - [ ] 随游戏版本迭代跟进 CN 主线 Ep10–12、各服新区域与周期活动适配及三语模板同步
 - [ ] 补齐 `master` 上的 `tests/service/`（含工作流 API/传输层/Android overlay 契约回归）与 `tests/core/ocr/` 单元测试，使 `AGENTS.md` §7 测试命令全量可运行
 
