@@ -77,10 +77,12 @@ class Config:
     cafe_reward_allow_exchange_student: bool
     cafe_reward_interaction_shot_delay: float
     server: str
+    android_global_ocr_language: str
     control_method: str
     screenshot_method: str
     adbIP: str
     adbPort: str
+    lesson_region_catalog: list
     lesson_times: list
     lesson_enableInviteFavorStudent: bool
     lesson_favorStudent: list
