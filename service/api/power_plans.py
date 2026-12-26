@@ -65,11 +65,26 @@ def _monthly_info(sched, config_id: str, state: Dict[str, Any]) -> Dict[str, Any
     expected = sched.expected_monthly_state(expiry) if expiry else None
     next_switch = sched.monthly_next_switch(expiry) if expiry else None
     applied = state.get("monthly") or {}
+
+    def _spec_view(key):
+        try:
+            spec = sched.monthly_spec(key, values)
+        except Exception:
+            return None
+        return {
+            "rewarded_times": spec["changes"]["rewarded_task_times"],
+            "scrimmage_times": spec["changes"]["scrimmage_times"],
+            "rewarded_enabled": spec["events"]["rewarded_task"],
+            "scrimmage_enabled": spec["events"]["scrimmage"],
+        }
+
     return {
         "expiry": expiry,
         "enabled": enabled,
         "expected_state": expected,
-        "next_switch": next_switch.strftime("%Y-%m-%d %H:%M") if next_switch else "",
+        "next_switch": next_switch.strftime("%Y-%m-%d %H:%M:%S") if next_switch else "",
+        "on": _spec_view("on"),
+        "off": _spec_view("off"),
         "state_applied": applied.get("state_applied") or "",
         "applied_at": applied.get("applied_at") or "",
         "applied_reason": applied.get("applied_reason") or "",
