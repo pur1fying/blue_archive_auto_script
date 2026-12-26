@@ -14,7 +14,7 @@ deps:
   - "[[tauri-updater-cpp-dual-sha]]"
   - "[[tauri-autofight-workbench]]"
   - "[[cpp-single-binary-slim-ort]]"
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - baas-roadmap
   - p1
@@ -24,6 +24,7 @@ tags:
 
 ## 当前上下文与卡点
 
+- **2026-12-27 费用识别契约、标注工作流与独立 `cost_benchmark/` 评测集双语文档提交 `pur1fy_dev`（`2afc5b14`，待推送）**：在 `baas-tauri` `pur1fy_dev` 中英文 1:1 同步更新 `auto-fight-dev.mdx`（新增 `CostUpdater` 三阶段算法契约、`normal`/`infinite_assault` ROI 与 `cost_mask` 规格及 `Pur1fy/BAAS-Dataset` 独立 `cost_benchmark/samples/` 3,456 帧基线与 29 条负费用难例）、`yolo-dataset-rules.mdx`（明确 `cost_benchmark/` 与 27 局 `battle_recordings/` 物理隔离）和 `battle-recorder.mdx`（补充标注器工作流及 `McapBattleSample` 消费 `cost_benchmark/samples/` 入口），执行 `npm.cmd run build:next` 通过 `229/229` 静态页面构建（`226` 路由），本地已提交 `2afc5b14`（未推送）；同时补齐魔搭仓 `README.md`、`battle_recordings/README.md`、`cost_benchmark/README.md` 与 `AGENTS.md`。
 - **2026-12-26 YOLO 训练、Slurm 编排与量化规范归档**：在 `baas-tauri` `pur1fy_dev`（基于 `cf2bfdf5`）中英文 1:1 新增 `docs/content/docs/{zh,en}/reference/yolo-training.mdx`、注册双语 `reference/meta.json`、补充 `yolo-dataset-rules.mdx` 互链，并同步写入 `baas-tauri/AGENTS.md`（覆盖双轨两轮模型矩阵、`640×384` 输入优化与几何对齐、ModelScope Stage 0 自动完整性校验与四图抽样可视化留档（不强制等待人工签收）、2.5D 双轨数据增强、Slurm 多卡调度、6 种量化方式与 Slim ORT 审计、Loss 诊断及 G0–G5 发布门禁）；清 `.next`/`.source` 后执行 `npm.cmd run build:next` 通过 `229/229` 静态页面构建（`226` 路由），未推送。
 - **2026-12-26 双目标校准**。基于 `baas-tauri@cf2bfdf5` 的 `pur1fy_dev` 本地改动同步中英文 `battle-recorder.mdx` 和 `yolo-dataset-rules.mdx`，静态构建 226 页通过，未推送。
 

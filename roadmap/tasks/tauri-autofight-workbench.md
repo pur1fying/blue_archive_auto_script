@@ -13,7 +13,7 @@ deps:
   - "[[tauri-client-core-v013]]"
   - "[[py-workflows-api-events]]"
   - "[[cpp-contract-a-check-cli]]"
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - baas-roadmap
   - p0
@@ -23,7 +23,7 @@ tags:
 
 ## 当前上下文与卡点
 
-- **2026-12-26 双目标校准**。基于 `baas-tauri@cf2bfdf5` 的本地开发，已接入校准清单和单帧提案的两项确认，支持自定义像素边界和排除误框。Vitest 39 项及 7 语种检查通过，浏览器合成测试通过，未合入。
+- **2026-12-27 战斗数据标注工作台提交 `pur1fy_dev`（`b42dfa65`，待推送）**：已将 `src/features/auto-fight/annotation/`、`useAutoFightAnnotationStore.ts`、`WorkspaceSwitcher`/`AutoFightPage` 入口、7 语种 i18n（1,801 keys）及 4 套单元测试 + 浏览器 E2E 驱动提交为 `b42dfa65`（`i18n:check`、`tsc --noEmit`、`vitest run tests/autofight` 8 文件 36/36 全绿）；此前 2026-12-26 已完成双目标校准清单与单帧提案两项确认验收。
 
 - **代码现状（Windows `pur1fy_dev` @ `4ff82ed`，领先 `origin/pur1fy_dev` 4 commits）**：在 `f23a43c` 状态图/运行时高亮/总力战三模式配置基础上，`4ff82ed`（2026-12-06）已将 `src/features/auto-fight/api/localWorkflows.ts` 从 REST **迁移至统一 Trigger 通道**（对齐 `blue_archive_auto_script@342626c7f` 与 `backend-service.mdx` 四通道红线），并同步更新 `AutoFightPage.tsx` 与 `tests/autofight/localWorkflowsApi.test.ts`；`1269e6e` 对齐了三仓术语与四通道规则。
 - **分支漂移与卡点**：`pur1fy_dev` 仍落后 `upstream/dev`（`246f802`）10 个提交（缺 #173–#188），且未包含 `origin/feat/autofight-updater-and-runner`；另 `package.json` 的 `i18n:check` 需校验 CI 兼容；后端 `auto_fight_event` 推送与总力战 `cpp_workflow` 字段尚待 [[py-workflows-api-events]] / [[py-total-assault-cpp-runner]] 收口。

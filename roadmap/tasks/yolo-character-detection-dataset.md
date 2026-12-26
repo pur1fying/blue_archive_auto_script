@@ -10,7 +10,7 @@ status: in_progress
 priority: P1
 ready: true
 deps: []
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - baas-roadmap
   - p1
@@ -20,6 +20,7 @@ tags:
 
 ## 当前上下文与卡点
 
+- **2026-12-27 日服 Cost Detection 评测集独立入库（ModelScope `Pur1fy/BAAS-Dataset@cbcc0d8c`）**：将本地旧库 `D:\github\datasets\baas_autofight\cost_recognition\JP\` 全部 8 档 `max_cost`（`10.0/10.5/11.0` 3 槽与 `20.0/20.5/21.0/21.5/22.0` 5 槽制约解除 Chokmah，共 **3,456 张** `1280×720` 无损唯一 PNG / `3.74 GiB`，`0` 脏帧 / `0` 隐私泄露）经 `baas_battle_collector.exe --pack-png-sample` 逐字节无重编码打包为 8 个标准 ROS 2 MCAP，独立存放于 **`cost_benchmark/samples/202602*_jp_cost_*_*f/`**（与 `battle_recordings/` 27 局 CN YOLO 录制及标注台物理隔离）；同级提供 `max_cost_frames.parquet`（`3,456×15`）、`dataset_manifest.json`、`baseline_cost_updater_v1.json`、`README.md` 及 `assets/cost_benchmark_bars_1to1.png`，实测记录现行 `CostUpdater` v1 基线（正费用 `3,218/3,218 = 100.00%`、负费用 `Cost Over` `209/238 = 87.82%`、总准确率 `99.16%`，定位 29 条 5 槽负费用 ±0.5 档难例），远端 SHA-256 校验全过。
 - **2026-12-26 双目标校准**。原始 61 帧均可读，31 个校准和回归画面已走通联合预览与像素对照。30 帧盲测未用于调参。初始双项确认 0/61，人工复核前不得冻结为真值或用合并旧框的补标结果计算模型召回率。
 
 - **仓库现状与统一 SSOT 上线（2026-12-25 已全量推送至魔搭私有主仓）**：全量私有 SSOT 主仓已切换并全量上线至 **ModelScope `Pur1fy/BAAS-Dataset`**（`private`，国内免代理直连 `6.44 MiB/s` 耗时 `95 min`、0 代理流量、远端审计通过：`1,779` 文件 = `ui_benchmark/` `1,439` PNG + `battle_recordings/` `27/27` MCAP + `labels.pb` + 3 张统计 Parquet，共 `36.68 GiB`）；HF 仓 `Pur1fy/BlueArchive-YOLO-CharacterDetection-dataset` 已打 `legacy-yolo-v1` 标签留底（`cc104aa`）并更新根结构（待确认是否回滚或仅留公开轻量评测仓）。

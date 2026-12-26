@@ -11,7 +11,7 @@ priority: P1
 ready: true
 deps:
   - "[[cpp-arch-workflow-core]]"
-updated: 2026-12-26
+updated: 2026-12-27
 tags:
   - baas-roadmap
   - p1
@@ -21,7 +21,8 @@ tags:
 
 ## 当前上下文与卡点
 
-- **2026-12-26 双目标校准**。基于 `BAAS_Cpp@22982e5` 的本地改动，标注后端 65 项测试通过。回环 8765 与 stdio 已验收 14 个工具，耶索德 f=43 的第 3 条从 [453,518,515,525] 精修到 [453,519,515,527]。未合入。
+- **2026-12-27 旧库日服 Cost Detection 3,456 帧无损 MCAP 独立入库**：通过 `baas_battle_collector.exe --pack-png-sample` 将 `baas_autofight/cost_recognition/JP/{10..22}` 共 3,456 张 `1280×720` PNG（3.74 GiB）逐字节无损打包为 8 个 ROS 2 MCAP 并校验 3,456/3,456 SHA-256 一致，独立推送至 ModelScope `Pur1fy/BAAS-Dataset@cbcc0d8c` 的 `cost_benchmark/samples/`（与 `battle_recordings/` 27 局 CN YOLO 录制隔离，配套 `max_cost_frames.parquet` 与 `CostUpdater` v1 基准报告 `3,427/3,456 = 99.16%`）；旧库 5,953 图中已迁入 741（YOLO）+ 3,456（JP Cost）= 4,197 帧，余 `raw/` 1,014 帧待评估是否导入。
+- **2026-12-27 标注器后端与配套工具提交 `pur1fy_dev`（`d0755e6`、`2569ecd`，待推送）**：已将基于 `BAAS_Cpp@22982e5` 开发的 `baas_annotator/` 标注服务端/MCP CLI/标定与 `assist/` 模块、`sync_battle_index.py`、新版 `export_yolo_split.py`、`baas_battle_recording.proto` 状态位说明、`skill/baas-battle-annotator/SKILL.md` 及 5 套测试提交为 `d0755e6`（`pytest` 65/65 全绿），同步提交 `AGENTS.md` 更新为 `2569ecd`；此前 2026-12-26 回环 8765 与 stdio 已验收 14 个工具，耶索德 f=43 第 3 条从 `[453,518,515,525]` 精修到 `[453,519,515,527]`。
 
 - **代码现状（基于 `BAAS_Cpp` `pur1fy_dev` @ `22982e5`）**：建立在 Plan B `ScreenshotFrame` / `FramePool` 与 AVX2 `NemuPixelConvert` 之上，完成了零 `.clone()` 录制、定频吐帧与 **ROS 2 MCAP + Protobuf3 零 JSON 存储升级**：
   - **Layer 1（`BAAS::Util`）**：共享 `BAASWaitTimer`、零依赖 `.npy` 读写器 `BAASNpyIO`、`FramePool::set_max_idle()`；
