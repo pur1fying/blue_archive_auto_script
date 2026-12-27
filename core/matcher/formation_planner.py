@@ -56,7 +56,7 @@ from core.matcher.formation_ops import (
 
 SquadTab = Literal["STRIKER", "SPECIAL"]
 _MAX_START_SKILLS = 5
-_MAX_CLEAR_RETRIES = 2
+_MAX_CLEAR_RETRIES = 3
 _MAX_REORDER_RETRIES = 2
 _MAX_FINAL_SETTLE_RETRIES = 2
 _SLOT_SETTLE_RETRIES = 3
@@ -705,10 +705,10 @@ def _clear_tabs_combined(
         coords = [s.center for s in _occupied(frame)]
         if not coords:
             return frame
-        frame = _burst_tap(baas, coords, duration=0.10, settle_duration=0.18, wait_frames=1)
+        frame = _burst_tap(baas, coords, duration=0.10, settle_duration=0.22, wait_frames=1)
         ctx.invalidate_bottom()
         _check_formation_screen(frame, ctx.mode, ctx.server)
-        frame, ok = _settle_if_needed(baas, ctx, frame, lambda fr: not _occupied(fr))
+        frame, ok = _settle_if_needed(baas, ctx, frame, lambda fr: not _occupied(fr), retries=_SLOT_SETTLE_RETRIES + 2)
         _check_formation_screen(frame, ctx.mode, ctx.server)
         if ok:
             return frame

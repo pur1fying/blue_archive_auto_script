@@ -27,6 +27,7 @@ SourceTab = Literal["MY_STUDENTS", "ASSISTANT", "NONE", "UNCERTAIN"]
 # Common modal coordinates (canonical 1280x720, identical across CN/JP/Global).
 MODAL_CLOSE_XY = (1242, 87)
 MODAL_CONFIRM_XY = (1170, 598)
+NOTICE_CONFIRM_XY = (760, 505)
 # Track spans x=1244..1251; center x=1248 with [-5, +4] jitter relies on L2 retries.
 SCROLLBAR_X = 1248
 SCROLLBAR_TRACK_X1 = 1245
@@ -547,6 +548,41 @@ def is_start_skill_popup_open(frame: np.ndarray) -> bool:
         return float((((roi[:, :, 0].astype(np.int16) - roi[:, :, 2].astype(np.int16)) > 30) & (roi[:, :, 2] < 80) & (roi[:, :, 1] < 115)).mean())
 
     return _navy_frac(f[395:420, 250:1030]) >= 0.70 and _navy_frac(f[395:420, 250:550]) >= 0.80
+
+
+def is_confirm_notice_popup_open(frame: np.ndarray) -> bool:
+    """Return True when the centered 2-button Notice confirmation dialog is open
+    (e.g. confirming reassignment of students already placed in another squad)."""
+    f = ensure_720p(frame)
+    rb = f[475:535, 660:875]
+    rb_cyan = float(
+        (
+            (rb[:, :, 0] > 200)
+            & (rb[:, :, 1] > 170)
+            & (rb[:, :, 2] < 145)
+            & ((rb[:, :, 0].astype(np.int16) - rb[:, :, 2].astype(np.int16)) > 70)
+        ).mean()
+    )
+    if rb_cyan < 0.65:
+        return False
+    lb = f[475:535, 405:620]
+    lb_light = float(
+        (
+            (lb[:, :, 0] > 200)
+            & (lb[:, :, 1] > 200)
+            & (lb[:, :, 2] > 200)
+            & (np.abs(lb[:, :, 0].astype(np.int16) - lb[:, :, 2].astype(np.int16)) < 40)
+        ).mean()
+    )
+    if lb_light < 0.60:
+        return False
+    hdr = f[155:210, 410:870]
+    hdr_w = float(((hdr[:, :, 0] > 210) & (hdr[:, :, 1] > 210) & (hdr[:, :, 2] > 210)).mean())
+    if hdr_w < 0.60:
+        return False
+    bg_l = float(cv2.cvtColor(f[200:500, 100:260], cv2.COLOR_BGR2GRAY).mean())
+    bg_r = float(cv2.cvtColor(f[200:500, 1020:1180], cv2.COLOR_BGR2GRAY).mean())
+    return max(bg_l, bg_r) <= 160.0
 
 
 def has_left_panel_style_button(frame: np.ndarray) -> bool:

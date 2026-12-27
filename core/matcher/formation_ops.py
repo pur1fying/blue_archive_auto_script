@@ -16,14 +16,15 @@ import numpy as np
 from core.matcher.catalog import MatcherBank, get_matcher_bank
 from core.matcher.formation_matcher import (
     ASSISTANT_TAB_XY, FILTER_CONFIRM_XY, FILTER_RESET_XY, FILTER_TAB_XY, LEFT_PANEL_STYLE_BTN_XY,
-    MODAL_CLOSE_XY, MODAL_CONFIRM_XY, MY_STUDENTS_TAB_XY, SCROLLBAR_MAX_CLICK_Y,
+    MODAL_CLOSE_XY, MODAL_CONFIRM_XY, MY_STUDENTS_TAB_XY, NOTICE_CONFIRM_XY, SCROLLBAR_MAX_CLICK_Y,
     START_SKILL_CANCEL_XY, START_SKILL_CARD_Y1, START_SKILL_CARD_Y2, START_SKILL_CONFIRM_XY,
     START_SKILL_SWIPE_LEFT_TO_RIGHT, START_SKILL_SWIPE_RIGHT_TO_LEFT, START_SKILL_VISIBLE_X1,
     START_SKILL_VISIBLE_X2, BottomBarState, FormationMode, FormationSlotState, ScrollbarState,
     StartSkillTrayState, ToolbarState, detect_has_assistant_bar, detect_left_panel_style_index,
     extract_bottom_bar_crops, extract_start_skill_upper_crops, get_toolbar_geometry,
-    has_left_panel_style_button, has_modal_header_chrome, is_filter_popup_open,
-    is_formation_screen, is_outer_formation_screen, is_start_skill_popup_open,
+    has_left_panel_style_button, has_modal_header_chrome, is_confirm_notice_popup_open,
+    is_filter_popup_open, is_formation_screen, is_outer_formation_screen,
+    is_start_skill_popup_open,
     is_start_skill_tray_matching, is_transition_or_blank_frame, read_bottom_bar,
     read_candidate_grid, read_scrollbar_state, read_start_skill_cards, read_start_skill_tray,
     read_toolbar_state, read_top_source_tab, verify_start_skill_horizontal_page,
@@ -914,9 +915,30 @@ def _is_valid_modal_exit_frame(cur: np.ndarray, mode: FormationMode, server: str
     """Positively verify ``cur`` shows an unobstructed outer squad/formation screen."""
     return (
         not is_transition_or_blank_frame(cur) and not is_start_skill_popup_open(cur)
-        and not is_filter_popup_open(cur) and not is_formation_screen(cur, None, server)
+        and not is_filter_popup_open(cur) and not is_confirm_notice_popup_open(cur)
+        and not is_formation_screen(cur, None, server)
         and not has_modal_header_chrome(cur) and bool(is_outer_formation_screen(cur, mode, server))
     )
+
+
+def _confirm_cross_squad_notice(
+    baas: Any, *, mode: FormationMode, server: str, code: str, details: dict[str, Any],
+) -> bool:
+    """Accept the cross-squad member-transfer Notice popup and verify modal exit."""
+    for _ in range(2):
+        cur = _tap(baas, NOTICE_CONFIRM_XY, wait_frames=1)
+        still_notice = True
+        for sample in range(_TRANSITION_SETTLE_FRAMES + 1):
+            if sample:
+                cur = _current_frame(baas, refresh=True)
+            if _is_valid_modal_exit_frame(cur, mode, server):
+                return True
+            if is_start_skill_popup_open(cur) or is_filter_popup_open(cur):
+                raise FormationError(code, "Unexpected popup after confirming cross-squad Notice.", details)
+            still_notice = still_notice and is_confirm_notice_popup_open(cur)
+        if not still_notice:
+            raise FormationError(code, "Unexpected or blank frame after confirming cross-squad Notice.", details)
+    raise FormationError(code, "Cross-squad Notice popup remained open after Confirm.", details)
 
 
 def close_formation_modal(
@@ -927,6 +949,8 @@ def close_formation_modal(
     code, action = ("CONFIRM_FAILED", "Confirm") if confirm else ("MODAL_CLOSE_FAILED", "Close")
     details = {"confirm": confirm, "mode": mode, "server": srv}
     frame = _current_frame(baas)
+    if confirm and is_confirm_notice_popup_open(frame):
+        return _confirm_cross_squad_notice(baas, mode=mode, server=srv, code=code, details=details)
     if not is_formation_screen(frame, mode, srv):
         if confirm:
             raise FormationError(code, "Formation modal is not open; refusing to click Confirm blindly.", details)
@@ -946,6 +970,10 @@ def close_formation_modal(
                 cur = _current_frame(baas, refresh=True)
             if _is_valid_modal_exit_frame(cur, mode, srv):
                 return True
+            if is_confirm_notice_popup_open(cur):
+                if confirm:
+                    return _confirm_cross_squad_notice(baas, mode=mode, server=srv, code=code, details=details)
+                raise FormationError(code, f"Notice popup after {action}; refusing to repeat.", details)
             if is_start_skill_popup_open(cur) or is_filter_popup_open(cur):
                 raise FormationError(code, f"Popup after {action}; refusing to repeat.", details)
             still_open = still_open and is_formation_screen(cur, mode, srv)

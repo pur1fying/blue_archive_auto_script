@@ -807,6 +807,9 @@ def test_middle_borrow_requires_verified_hole_before_assistant(monkeypatch, layo
     (["modal", "modal", "header", "outer"], True, 1),
     (["modal", "modal", "blank", "outer"], True, 1),
     (["modal"] * 6 + ["outer"], True, 2),
+    (["notice", "outer"], True, 2),
+    (["modal", "notice", "notice", "outer"], True, 2),
+    (["notice"] * 10, False, 3),
     (["popup"], False, 1),
     (["header", "modal", "modal", "modal"], False, 1),
     (["modal"] * 12, False, 3),
@@ -830,6 +833,7 @@ def test_confirm_waits_for_positive_exit_without_blind_retap(monkeypatch, frames
     monkeypatch.setattr(ops, "has_modal_header_chrome", lambda *_: baas.state == "header")
     monkeypatch.setattr(ops, "is_start_skill_popup_open", lambda *_: baas.state == "popup")
     monkeypatch.setattr(ops, "is_filter_popup_open", lambda *_: False)
+    monkeypatch.setattr(ops, "is_confirm_notice_popup_open", lambda *_: baas.state == "notice")
     if success:
         assert ops.close_formation_modal(baas, confirm=True, server="Global")
     else:
