@@ -809,6 +809,7 @@ def test_middle_borrow_requires_verified_hole_before_assistant(monkeypatch, layo
     (["modal"] * 6 + ["outer"], True, 2),
     (["notice", "outer"], True, 2),
     (["modal", "notice", "notice", "outer"], True, 2),
+    (["notice", "modal", "modal", "header", "blank", "blank", "blank", "outer"], True, 2),
     (["notice"] * 10, False, 3),
     (["popup"], False, 1),
     (["header", "modal", "modal", "modal"], False, 1),

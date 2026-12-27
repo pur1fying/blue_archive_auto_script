@@ -36,6 +36,7 @@ from core.matcher.mask_standards import ensure_720p
 _SCROLLBAR_CLICK_X = 1248
 _SCROLLBAR_JITTER_RETRIES = 2
 _TRANSITION_SETTLE_FRAMES = 3
+_NOTICE_EXIT_SETTLE_FRAMES = 16
 
 SCAN_STOP_TARGET_FOUND = "TARGET_FOUND"
 SCAN_STOP_CONFIRMED_EOF = "CONFIRMED_EOF"
@@ -936,8 +937,18 @@ def _confirm_cross_squad_notice(
             if is_start_skill_popup_open(cur) or is_filter_popup_open(cur):
                 raise FormationError(code, "Unexpected popup after confirming cross-squad Notice.", details)
             still_notice = still_notice and is_confirm_notice_popup_open(cur)
-        if not still_notice:
-            raise FormationError(code, "Unexpected or blank frame after confirming cross-squad Notice.", details)
+            if not still_notice:
+                break
+        if still_notice:
+            continue
+        # Notice dismissed: allow extra frames for server save, modal close, and outer reload.
+        for _ in range(_NOTICE_EXIT_SETTLE_FRAMES):
+            cur = _current_frame(baas, refresh=True)
+            if _is_valid_modal_exit_frame(cur, mode, server):
+                return True
+            if is_start_skill_popup_open(cur) or is_filter_popup_open(cur):
+                raise FormationError(code, "Unexpected popup after confirming cross-squad Notice.", details)
+        raise FormationError(code, "Unexpected or blank frame after confirming cross-squad Notice.", details)
     raise FormationError(code, "Cross-squad Notice popup remained open after Confirm.", details)
 
 
