@@ -162,16 +162,18 @@ def activity_sweep(self):
     total_mission = len(self.stage_data["mission"])
     if len(times) == 1 and times[0] == -1:
         times = [int(ap / sum(sweep_one_time_ap[num] for num in number))] * len(number)
+    remaining_ap = ap
     for i in range(0, min(len(number), len(times))):
         sweep_times = times[i]
-        if type(sweep_times) is float:
-            sweep_times = int(ap * sweep_times / sweep_one_time_ap[number[i]])
+        cost = sweep_one_time_ap[number[i]]
+        if sweep_times == -1:
+            sweep_times = int(remaining_ap // cost)
+        elif type(sweep_times) is float:
+            sweep_times = int(ap * sweep_times / cost)
+        sweep_times = max(0, min(int(sweep_times), int(remaining_ap // cost)))
+        # The plus button adds one sweep per click, even for large counts.
         click_times = sweep_times - 1
-        duration = 1
-        if sweep_times > 50:
-            sweep_times = int(ap / sweep_one_time_ap[number[i]])
-            click_times = int(sweep_times / 2) + 1
-            duration = 0.3
+        duration = 0.3 if sweep_times > 50 else 1
         if sweep_times <= 0:
             self.logger.warning("inadequate ap")
             continue
@@ -185,6 +187,7 @@ def activity_sweep(self):
                 self.logger.warning("inadequate ap")
                 return True
             elif res == "sweep_complete":
+                remaining_ap -= sweep_times * cost
                 self.logger.info("Current sweep task " + str(number[i]) + " :" + str(sweep_times) + " times complete")
                 if i != len(number) - 1:
                     to_activity(self, "mission", True)
@@ -834,28 +837,27 @@ def preprocess_activity_region(region):
 
 
 def preprocess_activity_sweep_times(times):
-    if type(times) is int:
+    if type(times) in (int, float):
         return [times]
-    if type(times) is float:
-        return [times]
-    if type(times) is str:
-        times = times.split(",")
-        for i in range(0, len(times)):
-            if '.' in times[i]:
-                times[i] = min(float(times[i]), 1.0)
-            elif '/' in times[i]:
-                temp = times[i].split("/")
-                times[i] = min(int(temp[0]) / int(temp[1]), 1.0)
-            else:
-                times[i] = int(times[i])
-        return times
-    if type(times) is list:
-        for i in range(0, len(times)):
-            if type(times[i]) is int:
-                continue
-            if '.' in times[i]:
-                times[i] = min(float(times[i]), 1.0)
-            elif '/' in times[i]:
-                temp = times[i].split("/")
-                times[i] = min(int(temp[0]) / int(temp[1]), 1.0)
-        return times
+    if isinstance(times, str):
+        values = times.split(",")
+    elif isinstance(times, list):
+        values = times
+    else:
+        raise ValueError("Activity sweep times must be a number, list or comma-separated text")
+    result = []
+    for value in values:
+        if type(value) in (int, float):
+            result.append(value)
+            continue
+        value = str(value).strip()
+        if value.lower() == "max":
+            result.append(-1)
+        elif "/" in value:
+            numerator, denominator = value.split("/")
+            result.append(min(int(numerator) / int(denominator), 1.0))
+        elif "." in value:
+            result.append(min(float(value), 1.0))
+        else:
+            result.append(int(value))
+    return result
