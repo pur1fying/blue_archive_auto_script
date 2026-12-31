@@ -449,6 +449,16 @@
       "color": "5"
     },
     {
+      "id": "node-py-cafe-pat-schedule",
+      "type": "text",
+      "text": "### [[py-cafe-pat-schedule|咖啡厅摸头识别与两店刷新排期（PR #704 / #705）]]\n`P1` `@2003Tim` `blue_archive_auto_script` · 进行中 (4/5)\n\n- PR #704：黄标检测、点击前重定位与表情/升级确认（CN 实测，`1dcf483`；review `e80201c` 清除新增 sleep）\n- PR #705：按 04:00/16:00 刷新重排两店并迁移邀请开关（Draft，依赖 #704，`1323e8e`；review `1fda3e6` / `cd6aa9b`）\n- 本地规范整改完成：CN 模板隔离、缺资源回退旧路径、隔离测试；待审阅合入与 JP/Global 实测",
+      "x": 1056,
+      "y": 5576,
+      "width": 360,
+      "height": 220,
+      "color": "5"
+    },
+    {
       "id": "group-lane-7",
       "type": "group",
       "label": "AI 模型与数据（YOLO / OCR）",
