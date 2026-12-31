@@ -160,11 +160,14 @@ def activity_sweep(self):
     self.stage_data = get_stage_data(self)
     sweep_one_time_ap = self.stage_data["sweep_ap_cost_mission"]
     total_mission = len(self.stage_data["mission"])
-    if len(times) == 1 and times[0] == -1:
+    if len(times) == 1 and type(times[0]) is int and times[0] == -1:
         times = [int(ap / sum(sweep_one_time_ap[num] for num in number))] * len(number)
     remaining_ap = ap
-    for i in range(0, min(len(number), len(times))):
+    pair_count = min(len(number), len(times))
+    for i in range(pair_count):
         sweep_times = times[i]
+        if not (type(sweep_times) is int and sweep_times == -1) and sweep_times <= 0:
+            continue
         cost = sweep_one_time_ap[number[i]]
         if sweep_times == -1:
             sweep_times = int(remaining_ap // cost)
@@ -187,10 +190,13 @@ def activity_sweep(self):
                 self.logger.warning("inadequate ap")
                 return True
             elif res == "sweep_complete":
-                remaining_ap -= sweep_times * cost
+                remaining_ap = max(0, remaining_ap - sweep_times * cost)
                 self.logger.info("Current sweep task " + str(number[i]) + " :" + str(sweep_times) + " times complete")
-                if i != len(number) - 1:
+                if i != pair_count - 1:
                     to_activity(self, "mission", True)
+                    refreshed_ap = self.get_ap()
+                    if refreshed_ap != 999:
+                        remaining_ap = refreshed_ap
         elif res == "pass" or res == "no-pass":
             self.logger.warning("task not sss, sweep unavailable")
             continue
