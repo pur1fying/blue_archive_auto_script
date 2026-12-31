@@ -114,6 +114,10 @@ CAFE_PAT_MAX_ROUNDS = 15
 # Wall-clock budget per cafe interaction so pathological runs (e.g. stubborn
 # markers retried across every offset) cannot drag on indefinitely.
 CAFE_PAT_TOTAL_BUDGET = 480.0
+# Legacy gift fallback keeps the original 2s minimum round gap via bounded
+# screenshot-throttled frames (screenshot interval floor is 0.3s).
+CAFE_LEGACY_ROUND_WAIT = 2.0
+CAFE_LEGACY_ROUND_WAIT_FRAMES = 8
 CAFE_VIEW_SAME_SIMILARITY = 0.55
 CAFE_VIEW_SAME_LIMIT = 2
 # Play-area crop and bounded frame checks used to wait for a pan swipe to settle.
@@ -1639,9 +1643,17 @@ def _interaction_for_cafe_solve_method3_legacy(self):
         for j in range(0, len(res)):
             self.click(res[j][0], min(res[j][1], 591), wait_over=True)
         if i != max_times - 1:
-            # Let the reaction animations settle via throttled frames instead
-            # of a fixed delay before returning to the cafe menu.
-            image.wait_region_settle(self, max_checks=6, stable_checks=2, diff_threshold=2.0)
+            # Keep at least the original 2s round gap without a raw sleep:
+            # refresh frames through the screenshot throttle until the deadline.
+            deadline = time.time() + CAFE_LEGACY_ROUND_WAIT
+            for _ in range(CAFE_LEGACY_ROUND_WAIT_FRAMES):
+                if not self.flag_run:
+                    return
+                self.update_screenshot_array()
+                if time.time() >= deadline:
+                    break
+            if not self.flag_run:
+                return
             to_cafe(self)
             self.click(68, 636, wait_over=True, duration=1)
             self.click(1169, 90, wait_over=True, duration=1)
