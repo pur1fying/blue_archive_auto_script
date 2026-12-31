@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import unicodedata
 
-from core.image import compare_image
+from core.image import compare_image, search_in_area
+from core.position import has_template
 from core.utils import is_android_native_capture
 from module.explore_tasks.task_utils import *
 
@@ -49,14 +50,22 @@ def get_stage_data(self):
 def _open_activity_from_lobby(self, region):
     self.to_main_page()
     if self.server == "CN":
-        # The lobby icon and banner rotate independently, so they can match on different frames.
-        pending = {"activity_enter1", "activity_enter3"}
+        # Some reruns have no banner. Match the active countdown on the same slide as the event logo.
+        check_countdown = has_template(self.identifier, "activity_time-left")
+        pending = {"activity_enter1", "activity_time-left" if check_countdown else "activity_enter3"}
         deadline = time.monotonic() + 25
         while self.flag_run and time.monotonic() < deadline:
             if color.match_rgb_feature(self, "main_page"):
-                pending = {key for key in pending if not compare_image(self, key, threshold=0.9)}
-                if not pending:
-                    break
+                if check_countdown:
+                    if compare_image(self, "activity_enter1", threshold=0.9) and search_in_area(
+                        self, "activity_time-left", (1100, 130, 1230, 160), threshold=0.85
+                    ):
+                        break
+                else:
+                    # The lobby icon and banner rotate independently.
+                    pending = {key for key in pending if not compare_image(self, key, threshold=0.9)}
+                    if not pending:
+                        break
             self.update_screenshot_array()
         else:
             if self.flag_run:
