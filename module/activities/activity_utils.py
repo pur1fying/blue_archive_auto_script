@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import unicodedata
 
-from core.image import compare_image
+from core.image import compare_image, search_in_area
+from core.position import has_template
 from core.utils import is_android_native_capture
 from module.explore_tasks.task_utils import *
 
@@ -49,14 +50,22 @@ def get_stage_data(self):
 def _open_activity_from_lobby(self, region):
     self.to_main_page()
     if self.server == "CN":
-        # The lobby icon and banner rotate independently, so they can match on different frames.
-        pending = {"activity_enter1", "activity_enter3"}
+        # Some reruns have no banner. Match the active countdown on the same slide as the event logo.
+        check_countdown = has_template(self.identifier, "activity_time-left")
+        pending = {"activity_enter1", "activity_time-left" if check_countdown else "activity_enter3"}
         deadline = time.monotonic() + 25
         while self.flag_run and time.monotonic() < deadline:
             if color.match_rgb_feature(self, "main_page"):
-                pending = {key for key in pending if not compare_image(self, key, threshold=0.9)}
-                if not pending:
-                    break
+                if check_countdown:
+                    if compare_image(self, "activity_enter1", threshold=0.9) and search_in_area(
+                        self, "activity_time-left", (1100, 130, 1230, 160), threshold=0.85
+                    ):
+                        break
+                else:
+                    # The lobby icon and banner rotate independently.
+                    pending = {key for key in pending if not compare_image(self, key, threshold=0.9)}
+                    if not pending:
+                        break
             self.update_screenshot_array()
         else:
             if self.flag_run:
@@ -173,18 +182,32 @@ def activity_sweep(self):
     self.stage_data = get_stage_data(self)
     sweep_one_time_ap = self.stage_data["sweep_ap_cost_mission"]
     total_mission = len(self.stage_data["mission"])
-    if len(times) == 1 and times[0] == -1:
-        times = [int(ap / sum(sweep_one_time_ap[num] for num in number))] * len(number)
-    for i in range(0, min(len(number), len(times))):
+    if len(times) == 1 and type(times[0]) is int and times[0] == -1:
+        valid_cost = sum(
+            sweep_one_time_ap[num]
+            for num in number
+            if 1 <= num <= total_mission and num < len(sweep_one_time_ap)
+        )
+        times = [int(ap / valid_cost) if valid_cost > 0 else 0] * len(number)
+    remaining_ap = ap
+    pair_count = min(len(number), len(times))
+    for i in range(pair_count):
         sweep_times = times[i]
-        if type(sweep_times) is float:
-            sweep_times = int(ap * sweep_times / sweep_one_time_ap[number[i]])
+        if not (type(sweep_times) is int and sweep_times == -1) and sweep_times <= 0:
+            continue
+        stage_num = number[i]
+        if stage_num <= 0 or stage_num > total_mission or stage_num >= len(sweep_one_time_ap):
+            self.logger.warning(f"activity sweep task number {stage_num} out of range (1..{total_mission}), skip")
+            continue
+        cost = sweep_one_time_ap[stage_num]
+        if sweep_times == -1:
+            sweep_times = int(remaining_ap // cost)
+        elif type(sweep_times) is float:
+            sweep_times = int(ap * sweep_times / cost)
+        sweep_times = max(0, min(int(sweep_times), int(remaining_ap // cost)))
+        # The plus button adds one sweep per click, even for large counts.
         click_times = sweep_times - 1
-        duration = 1
-        if sweep_times > 50:
-            sweep_times = int(ap / sweep_one_time_ap[number[i]])
-            click_times = int(sweep_times / 2) + 1
-            duration = 0.3
+        duration = 0.3 if sweep_times > 50 else 1
         if sweep_times <= 0:
             self.logger.warning("inadequate ap")
             continue
@@ -198,9 +221,13 @@ def activity_sweep(self):
                 self.logger.warning("inadequate ap")
                 return True
             elif res == "sweep_complete":
+                remaining_ap = max(0, remaining_ap - sweep_times * cost)
                 self.logger.info("Current sweep task " + str(number[i]) + " :" + str(sweep_times) + " times complete")
-                if i != len(number) - 1:
+                if i != pair_count - 1:
                     to_activity(self, "mission", True)
+                    refreshed_ap = self.get_ap()
+                    if refreshed_ap != 999:
+                        remaining_ap = refreshed_ap
         elif res == "pass" or res == "no-pass":
             self.logger.warning("task not sss, sweep unavailable")
             continue
@@ -847,28 +874,27 @@ def preprocess_activity_region(region):
 
 
 def preprocess_activity_sweep_times(times):
-    if type(times) is int:
+    if type(times) in (int, float):
         return [times]
-    if type(times) is float:
-        return [times]
-    if type(times) is str:
-        times = times.split(",")
-        for i in range(0, len(times)):
-            if '.' in times[i]:
-                times[i] = min(float(times[i]), 1.0)
-            elif '/' in times[i]:
-                temp = times[i].split("/")
-                times[i] = min(int(temp[0]) / int(temp[1]), 1.0)
-            else:
-                times[i] = int(times[i])
-        return times
-    if type(times) is list:
-        for i in range(0, len(times)):
-            if type(times[i]) is int:
-                continue
-            if '.' in times[i]:
-                times[i] = min(float(times[i]), 1.0)
-            elif '/' in times[i]:
-                temp = times[i].split("/")
-                times[i] = min(int(temp[0]) / int(temp[1]), 1.0)
-        return times
+    if isinstance(times, str):
+        values = times.split(",")
+    elif isinstance(times, list):
+        values = times
+    else:
+        raise ValueError("Activity sweep times must be a number, list or comma-separated text")
+    result = []
+    for value in values:
+        if type(value) in (int, float):
+            result.append(value)
+            continue
+        value = str(value).strip()
+        if value.lower() == "max":
+            result.append(-1)
+        elif "/" in value:
+            numerator, denominator = value.split("/")
+            result.append(min(int(numerator) / int(denominator), 1.0))
+        elif "." in value:
+            result.append(min(float(value), 1.0))
+        else:
+            result.append(int(value))
+    return result

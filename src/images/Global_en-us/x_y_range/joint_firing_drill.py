@@ -22,7 +22,7 @@ x_y_range = {
     "start-drill-notice": (441, 322, 825, 393),
     "drill-finish": (577, 109, 705, 147),
 
-    "sweep-menu": (571, 179, 705, 215),
+    "sweep-menu": (571, 176, 705, 212),
     "start-sweep-notice": (587, 141, 700, 179),
     "sweep-complete": (550, 561, 730, 604),
 }

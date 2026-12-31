@@ -102,3 +102,14 @@ def get_area(identifier, name):
     if image_x_y_range[identifier][prefix][name] is None:
         return False
     return image_x_y_range[identifier][prefix][name]
+
+
+def has_template(identifier, name) -> bool:
+    """Return True iff both the template image and a valid 4-element box are loaded."""
+    if not identifier or "_" not in name:
+        return False
+    if image_dic.get(identifier, {}).get(name) is None:
+        return False
+    prefix, suffix = name.rsplit("_", 1)
+    area = image_x_y_range.get(identifier, {}).get(prefix, {}).get(suffix)
+    return bool(area and len(area) == 4)

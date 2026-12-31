@@ -19,10 +19,10 @@ x_y_range = {
 
     "Season-Record": (30, 581, 208, 606),
     "drill-information": (577, 138, 703, 178),
-    "start-drill-notice": (441, 322, 825, 393),
+    "start-drill-notice": (441, 302, 825, 410),
     "drill-finish": (577, 109, 705, 147),
 
-    "sweep-menu": (600, 179, 670, 215),
+    "sweep-menu": (612, 182, 669, 214),
     "start-sweep-notice": (600, 141, 670, 179),
-    "sweep-complete": (550, 561, 730, 604),
+    "sweep-complete": (600, 561, 680, 604),
 }

@@ -66,6 +66,7 @@ MAIN_PAGE_IMG_REACTIONS = {
     'normal_task_challenge-menu': (640, 490),
     'main_story_episode-info': (917, 161),
     'total_assault_reach-season-highest-record': (640, 528),
+    'total_assault_total-assault-result': (640, 568),
     'total_assault_total-assault-info': (1165, 107),
     'final_restriction_rls_formation-overwrite-success-notice': (640, 503),
     'final_restriction_rls_formation-overwrite-notice': (517, 574),

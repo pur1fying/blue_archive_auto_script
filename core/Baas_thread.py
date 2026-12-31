@@ -115,9 +115,6 @@ class Baas_thread:
         self.rgb_feature = None
         self.latest_img_array = None
         self.stage_data = {}
-        self.total_assault_difficulty_names = [
-            "NORMAL", "HARD", "VERYHARD", "HARDCORE", "EXTREME", "INSANE", "TORMENT"
-        ]
 
     # ------------------------------------------------------------------
     # Basic accessors and OCR configuration

@@ -1,8 +1,8 @@
 import re
 import time
 import numpy as np
-from math import floor, ceil
-from datetime import datetime, timedelta
+from math import floor
+from datetime import timedelta
 
 
 from core import position
@@ -11,6 +11,14 @@ from core.color import rgb_in_range
 from core.exception import FunctionCallTimeout
 from core.geometry.parallelogram import Parallelogram
 from core.picture import GAME_ONE_TIME_POP_UPS, MAIN_PAGE_BUS_BUTTON, co_detect
+from core.season_schedule import (
+    parse_md,
+    parse_season_period_from_text,
+    resolve_next_season_open_dt,
+    retry_ocr_parse,
+    schedule_next_wakeup,
+    update_config_state,
+)
 from module.main_story import set_acc_and_auto
 
 FINAL_RESTRICTION_RLS_CLEAR_UNIT_ROW_COUNT = 4
@@ -61,17 +69,17 @@ FINAL_RESTRICTION_RLS_BATTLE_END_IMGS = [
     "normal_task_fight-confirm",
 ]
 FINAL_RESTRICTION_RLS_OPEN_STATE_FALLBACK_TIMEOUT = 5
-FINAL_RESTRICTION_RLS_NEXT_OPEN_CROSS_YEAR_THRESHOLD = timedelta(days=7)
-FINAL_RESTRICTION_RLS_NEXT_OPEN_SAME_DAY_RETRY_DELAY = timedelta(hours=1)
+_DEFAULT_FRR_STATE = {
+    "open": "",
+    "next_open_time": -1,
+    "start_time": -1,
+    "end_time": -1,
+    "passed_stage": -1,
+}
 
 
 def _has_state_close_asset(self):
-    identifier = getattr(self, "identifier", None)
-    if not identifier:
-        return False
-    area = position.image_x_y_range.get(identifier, {}).get("final_restriction_rls", {}).get("state-close")
-    tpl = position.image_dic.get(identifier, {}).get("final_restriction_rls_state-close")
-    return bool(area and len(area) == 4 and tpl is not None)
+    return position.has_template(getattr(self, "identifier", None), "final_restriction_rls_state-close")
 
 
 def implement(self):
@@ -103,62 +111,20 @@ def implement(self):
             self.logger.error("Failed to detect Final Restriction Rls next open time, abort")
             return False
 
-    now = datetime.now()
-    self.next_time = max(0, ceil((_next - now).total_seconds()))
+    schedule_next_wakeup(self, _next, "frr_season_end" if open_ else "frr_next_season")
     return True
 
 
-def _safe_replace_year(dt, year):
-    try:
-        return dt.replace(year=year)
-    except ValueError:
-        # Handle Feb 29 rolling into a non-leap year.
-        return dt.replace(year=year, day=28)
-
-
 def _parse_battle_next_open_time(text, server, now=None):
-    if now is None:
-        now = datetime.now()
-    match = re.search(r'(\d{1,2})\s*[/-]\s*(\d{1,2})', text or "")
-    if not match:
+    next_md = parse_md(text)
+    if next_md is None:
         return None
-    month, day = int(match.group(1)), int(match.group(2))
     hour = 10 if server in ["JP", "Global"] else 11
-    try:
-        next_open = datetime(now.year, month, day, hour, 0)
-    except ValueError:
-        return None
-    if next_open <= now:
-        if now - next_open > FINAL_RESTRICTION_RLS_NEXT_OPEN_CROSS_YEAR_THRESHOLD:
-            next_open = _safe_replace_year(next_open, now.year + 1)
-        else:
-            next_open = now + FINAL_RESTRICTION_RLS_NEXT_OPEN_SAME_DAY_RETRY_DELAY
-    return next_open
+    return resolve_next_season_open_dt(next_md, server, hour, now=now)
 
 
-def _parse_battle_open_time(text, now=None):
-    if now is None:
-        now = datetime.now()
-    text = text or ""
-    # Prefer exact 2-digit zero-padded MM/DD HH:MM or MM-DD HH:MM so dropped
-    # spaces between date and time (e.g. "11/2714:00" or "11-1110:00") parse cleanly.
-    matches = re.findall(r'(\d{2})\s*[/-]\s*(\d{2})\s*(\d{2})\s*:\s*(\d{2})', text)
-    if len(matches) < 2:
-        matches = re.findall(r'(\d{1,2})\s*[/-]\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{2})', text)
-    if len(matches) < 2:
-        return None
-    try:
-        start = datetime(now.year, int(matches[0][0]), int(matches[0][1]), int(matches[0][2]), int(matches[0][3]))
-        end = datetime(now.year, int(matches[1][0]), int(matches[1][1]), int(matches[1][2]), int(matches[1][3]))
-    except ValueError:
-        return None
-
-    if end < start:
-        if now >= start:
-            end = _safe_replace_year(end, now.year + 1)
-        else:
-            start = _safe_replace_year(start, now.year - 1)
-    return start, end
+def _parse_battle_open_time(text, server=None, now=None):
+    return parse_season_period_from_text(text, server, now=now)
 
 
 def _extract_highest_passed_stage_prefix(text):
@@ -182,23 +148,21 @@ def _parse_highest_passed_stage(text):
 def detect_battle_next_open_time(self):
     self.logger.info("Detect Battle Next Open Time")
     ocr_region = (221, 653, 274, 680)
-    last_text = ""
-    for attempt in range(3):
-        if attempt > 0:
-            self.update_screenshot_array()
-        text = self.ocr.get_region_res(
+    next_open, last_text = retry_ocr_parse(
+        self,
+        lambda: self.ocr.get_region_res(
             self,
             ocr_region,
             "en-us",
             "Final Restriction Rls Battle Next Open Time",
-            "0123456789/-"
-        )
-        last_text = text
-        next_open = _parse_battle_next_open_time(text, self.server)
-        if next_open is not None:
-            self.logger.info(f"Next Open Time : {next_open}")
-            set_final_restriction_rls_config_info(self, "next_open_time", next_open.timestamp())
-            return next_open
+            "0123456789/-",
+        ),
+        lambda text: _parse_battle_next_open_time(text, self.server),
+    )
+    if next_open is not None:
+        self.logger.info(f"Next Open Time : {next_open.strftime('%Y-%m-%d %H:%M')}")
+        set_final_restriction_rls_config_info(self, "next_open_time", int(next_open.timestamp()))
+        return next_open
     self.logger.warning(f"Failed to detect battle next open time from text [{last_text}]")
     return None
 
@@ -206,26 +170,29 @@ def detect_battle_next_open_time(self):
 def detect_battle_open_time(self):
     self.logger.info("Detect Battle Open Time")
     ocr_region = (124, 653, 410, 680) if getattr(self, "identifier", None) == "Global_en-us" else (136, 653, 410, 680)
-    last_text = ""
-    for attempt in range(3):
-        if attempt > 0:
-            self.update_screenshot_array()
-        text = self.ocr.get_region_res(
+    parsed, last_text = retry_ocr_parse(
+        self,
+        lambda: self.ocr.get_region_res(
             self,
             ocr_region,
             "en-us",
             "Final Restriction Rls Battle Open Time",
-            "0123456789/:~- "
+            "0123456789/:~- ",
+        ),
+        lambda text: _parse_battle_open_time(text, getattr(self, "server", None)),
+    )
+    if parsed is not None:
+        start, end = parsed
+        self.logger.info(f"Start : {start.strftime('%Y-%m-%d %H:%M')}")
+        self.logger.info(f"End   : {end.strftime('%Y-%m-%d %H:%M')}")
+        update_config_state(
+            self,
+            "final_restriction_rls",
+            _DEFAULT_FRR_STATE,
+            start_time=int(start.timestamp()),
+            end_time=int(end.timestamp()),
         )
-        last_text = text
-        parsed = _parse_battle_open_time(text)
-        if parsed is not None:
-            start, end = parsed
-            self.logger.info(f"Start : {start}")
-            self.logger.info(f"End   : {end}")
-            set_final_restriction_rls_config_info(self, "start_time", start.timestamp())
-            set_final_restriction_rls_config_info(self, "end_time", end.timestamp())
-            return end
+        return end
     self.logger.warning(f"Failed to detect battle open time from text [{last_text}]")
     return None
 
@@ -268,9 +235,7 @@ def push_stage(self, start):
     return True
 
 def set_final_restriction_rls_config_info(self, key, value):
-    data = self.config.final_restriction_rls
-    data[key] = value
-    self.config_set.set("final_restriction_rls", data)
+    update_config_state(self, "final_restriction_rls", _DEFAULT_FRR_STATE, **{key: value})
 
 def complete_battle(self):
     """
