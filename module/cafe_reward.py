@@ -61,7 +61,6 @@ CAFE_CLICK_OFFSETS = (
 CAFE_PAT_FEEDBACK_TIMEOUT = 5.0
 CAFE_PAT_FEEDBACK_MAX_TIMEOUT = 8.0
 CAFE_PAT_FEEDBACK_TRANSITION_EXTEND = 1.5
-CAFE_PAT_CONFIRM_DELAY = 0.35
 # Fast crop-tracking radius around the last known marker position.
 CAFE_PAT_MARKER_SEARCH_RADIUS = 70
 # A marker re-detected within this radius of the last track position is treated
@@ -97,7 +96,6 @@ CAFE_PAT_RANK_UP_FRAME_DIFF = 4.0
 CAFE_PAT_RANK_UP_DISMISS_TAPS = 4
 CAFE_PAT_RANK_UP_VERIFY_WINDOW = 2.0
 CAFE_PAT_RANK_UP_VERIFY_FRAMES = 2
-CAFE_PAT_RANK_UP_VERIFY_POLL = 0.08
 # Bounded wait for transition / fade frames before a pan swipe so the camera
 # never swipes while a rank-up overlay is fading in.
 CAFE_PAT_PAN_TRANSITION_WAIT = 3.5
@@ -118,6 +116,9 @@ CAFE_PAT_MAX_ROUNDS = 15
 CAFE_PAT_TOTAL_BUDGET = 480.0
 CAFE_VIEW_SAME_SIMILARITY = 0.55
 CAFE_VIEW_SAME_LIMIT = 2
+# Play-area crop and bounded frame checks used to wait for a pan swipe to settle.
+CAFE_PAN_SETTLE_AREA = (150, 140, 1100, 555)
+CAFE_PAN_SETTLE_MAX_CHECKS = 8
 CAFE_BUBBLE_WAIT = 3.0
 CAFE_BUBBLE_MAX_WAITS = 3
 # Cafe hide-UI / fullscreen recovery.  The game disables patting in fullscreen,
@@ -130,9 +131,11 @@ CAFE_FULLSCREEN_EXIT = (1227, 42)
 # bubble) has been detected on the frame, never on unknown screens.
 CAFE_FULLSCREEN_PROBE_TAP = (640, 105)
 CAFE_FULLSCREEN_EXIT_ATTEMPTS = 3
-CAFE_FULLSCREEN_EXIT_WAIT = 0.8
+# Bounded window to wait for the cafe UI to return after an exit tap.
+CAFE_FULLSCREEN_EXIT_VERIFY_WINDOW = 2.4
 CAFE_FULLSCREEN_PROBE_ATTEMPTS = 3
 CAFE_FULLSCREEN_PROBE_WAIT = 0.5
+CAFE_FULLSCREEN_FLOOR_WAIT = 0.5
 # Shrink-button template (white rounded square interior + blue diagonal arrows)
 # sits in the top-right corner in fullscreen.  The template is cropped inside
 # the rounded square so it carries no theme wall/background pixels, and the ROI
@@ -169,11 +172,10 @@ CAFE_BUBBLE_UI_RECTS = (
 )
 
 _CAFE_TEMPLATE_CACHE = {}
-_CAFE_FALLBACK_WARNED = set()
-# The pat-ready / emote / fullscreen-exit templates are currently captured on
-# CN only (src/images/CN/cafe/).  Non-CN accounts resolve their own locale
-# image dir first (CN, JP, Global_<lang>) and fall back to CN with a one-time
-# warning per account source.
+# The pat-ready / emote / fullscreen-exit templates are captured and verified
+# on CN only (src/images/CN/cafe/).  Other locales resolve only their own
+# image dir; when their templates are missing, interaction falls back to the
+# legacy gift-based path instead of borrowing CN templates.
 
 
 def _cafe_norm_img(img):
@@ -200,11 +202,13 @@ def _cafe_yellow_mask(bgr):
 
 
 def _cafe_template_dirs(self):
-    """Ordered existing image dirs for this account: locale dir first, then CN.
+    """Ordered existing image dirs for this account's own locale only.
 
     `identifier` is usually the real dir name (CN / JP / Global_en-us /
     Global_zh-tw / Global_ko-kr), but some call paths only set `server`
     (Global / JP).  Global without a locale suffix maps to Global_en-us.
+    CN templates are verified on CN only and are never borrowed by other
+    locales.
     """
     identifier = getattr(self, "identifier", None)
     server = getattr(self, "server", None)
@@ -217,8 +221,6 @@ def _cafe_template_dirs(self):
                 candidates.append("Global_en-us")
         else:
             candidates.append(server)
-    if "CN" not in candidates:
-        candidates.append("CN")
     dirs = []
     for ident in candidates:
         if ident not in dirs and os.path.isdir("src/images/%s" % ident):
@@ -233,14 +235,8 @@ def _cafe_template_path(self, name):
     for ident in _cafe_template_dirs(self):
         path = "src/images/%s/cafe/%s.png" % (ident, name)
         if os.path.exists(path):
-            if ident == "CN" and source != "CN" and source not in _CAFE_FALLBACK_WARNED:
-                _CAFE_FALLBACK_WARNED.add(source)
-                logger = getattr(self, "logger", None)
-                if logger is not None:
-                    logger.warning(
-                        "Cafe template '%s' not found for %s; falling back to CN cafe templates." % (name, source))
             return path
-    return "src/images/CN/cafe/%s.png" % name
+    return "src/images/%s/cafe/%s.png" % (source, name)
 
 
 def _load_cafe_template(self, name, as_mask=False):
@@ -505,7 +501,6 @@ def _cafe_poll_marker_absent(self, mx, my, min_absent=CAFE_PAT_MARKER_GONE_MIN_A
         frame_time = time.time()
         img = self.latest_img_array
         if img is None:
-            time.sleep(0.05)
             continue
         if _cafe_is_rank_up_screen(self, img):
             self.logger.info("Cafe pat: relationship rank-up screen detected while checking marker; tap to continue.")
@@ -521,7 +516,6 @@ def _cafe_poll_marker_absent(self, mx, my, min_absent=CAFE_PAT_MARKER_GONE_MIN_A
             # transition / fade frame: wait, never treat chrome-less frames as "gone"
             absent_since = None
             deadline = min(hard_deadline, max(deadline, frame_time + CAFE_PAT_FEEDBACK_TRANSITION_EXTEND))
-            time.sleep(0.06)
             continue
         markers = detect_pat_ready_markers(self, img)
         found = _cafe_find_target_marker(markers, mx, my, CAFE_PAT_WALK_RADIUS, neighbours)
@@ -532,7 +526,6 @@ def _cafe_poll_marker_absent(self, mx, my, min_absent=CAFE_PAT_MARKER_GONE_MIN_A
             return "unknown", None
         if absent_since is None:
             absent_since = frame_time
-        time.sleep(0.08)
     if absent_since is not None and time.time() - absent_since >= min_absent:
         return "gone", None
     return "unknown", None
@@ -574,7 +567,6 @@ def _cafe_wait_bubbles_clear(self, region=None, timeout=CAFE_BUBBLE_WAIT):
             bubbles = [b for b in bubbles if _cafe_bubble_overlaps([b], *region)]
         if not bubbles:
             return img
-        time.sleep(0.25)
     self.update_screenshot_array()
     if self.latest_img_array is not None:
         img = self.latest_img_array
@@ -909,10 +901,8 @@ def _dismiss_cafe_rank_up(self):
                     return True
             else:
                 ok_frames = 0
-            time.sleep(CAFE_PAT_RANK_UP_VERIFY_POLL)
         self.logger.info("Cafe pat: rank-up screen still present after tap %s/%s; retry." % (
             attempt + 1, CAFE_PAT_RANK_UP_DISMISS_TAPS))
-        time.sleep(0.15)
     self._cafe_rank_up_dismiss_failed = True
     return False
 
@@ -1021,14 +1011,19 @@ def _cafe_frame_changed(img_a, img_b, threshold=CAFE_FULLSCREEN_FRAME_DIFF):
 def _cafe_click_exit_fullscreen(self):
     """Click the shrink-icon exit button and verify that the cafe UI returns."""
     for attempt in range(CAFE_FULLSCREEN_EXIT_ATTEMPTS):
+        if not self.flag_run:
+            return False
         self.click(CAFE_FULLSCREEN_EXIT[0], CAFE_FULLSCREEN_EXIT[1], wait_over=True)
-        time.sleep(CAFE_FULLSCREEN_EXIT_WAIT)
-        for _ in range(2):
+        deadline = time.time() + CAFE_FULLSCREEN_EXIT_VERIFY_WINDOW
+        while True:
+            if not self.flag_run:
+                return False
             self.update_screenshot_array()
             img = self.latest_img_array
             if img is not None and (_cafe_chrome_visible(self, img) or color.match_rgb_feature(self, "main_page")):
                 return True
-            time.sleep(CAFE_FULLSCREEN_EXIT_WAIT)
+            if time.time() >= deadline:
+                break
         img = self.latest_img_array
         if img is not None and not _cafe_shrink_icon_visible(self, img):
             self.logger.info("Cafe entry: shrink icon gone but UI not detected (exit attempt %s/%s)." % (
@@ -1113,25 +1108,29 @@ def _cafe_restore_entry_fullscreen(self):
         self.logger.info("Cafe entry: probing fullscreen with tap @ (%s,%s) (attempt %s/%s)." % (
             CAFE_FULLSCREEN_PROBE_TAP[0], CAFE_FULLSCREEN_PROBE_TAP[1], attempt + 1, CAFE_FULLSCREEN_PROBE_ATTEMPTS))
         self.click(CAFE_FULLSCREEN_PROBE_TAP[0], CAFE_FULLSCREEN_PROBE_TAP[1], wait_over=True)
-        time.sleep(CAFE_FULLSCREEN_PROBE_WAIT)
-        self.update_screenshot_array()
-        img = self.latest_img_array
-        if img is None:
-            continue
-        if _cafe_chrome_visible(self, img) or color.match_rgb_feature(self, "main_page"):
-            return
-        if _cafe_loading_frame(img):
-            self.logger.info("Cafe entry: loading/transition frame during probe; abort restore.")
-            return
-        if _cafe_shrink_icon_visible(self, img):
-            if _cafe_click_exit_fullscreen(self):
-                self.logger.info("Cafe was left in fullscreen mode on entry; UI restored.")
-            else:
-                self.logger.warning("Cafe entry: shrink icon appeared but UI did not restore after exit clicks.")
-            return
-        if _cafe_frame_changed(before, img):
-            self.logger.info("Cafe entry: probe changed the frame without showing the shrink icon; abort restore.")
-            return
+        deadline = time.time() + CAFE_FULLSCREEN_PROBE_WAIT
+        while True:
+            if not self.flag_run:
+                return
+            self.update_screenshot_array()
+            img = self.latest_img_array
+            if img is not None:
+                if _cafe_chrome_visible(self, img) or color.match_rgb_feature(self, "main_page"):
+                    return
+                if _cafe_loading_frame(img):
+                    self.logger.info("Cafe entry: loading/transition frame during probe; abort restore.")
+                    return
+                if _cafe_shrink_icon_visible(self, img):
+                    if _cafe_click_exit_fullscreen(self):
+                        self.logger.info("Cafe was left in fullscreen mode on entry; UI restored.")
+                    else:
+                        self.logger.warning("Cafe entry: shrink icon appeared but UI did not restore after exit clicks.")
+                    return
+                if _cafe_frame_changed(before, img):
+                    self.logger.info("Cafe entry: probe changed the frame without showing the shrink icon; abort restore.")
+                    return
+            if time.time() >= deadline:
+                break
     self.logger.info("Cafe entry: no shrink icon after %s probe(s); continue without restore." % CAFE_FULLSCREEN_PROBE_ATTEMPTS)
 
 
@@ -1146,11 +1145,19 @@ def _cafe_exit_fullscreen(self):
         if _cafe_chrome_visible(self, self.latest_img_array):
             return True
         self.click(CAFE_FULLSCREEN_TAP[0], CAFE_FULLSCREEN_TAP[1], wait_over=True)
-        time.sleep(0.5)
-        self.update_screenshot_array()
+        deadline = time.time() + CAFE_FULLSCREEN_FLOOR_WAIT
         img = self.latest_img_array
-        if _cafe_chrome_visible(self, img):
-            return True
+        while True:
+            if not self.flag_run:
+                return False
+            self.update_screenshot_array()
+            img = self.latest_img_array
+            if _cafe_chrome_visible(self, img):
+                return True
+            if _cafe_shrink_icon_visible(self, img):
+                break
+            if time.time() >= deadline:
+                break
         if not _cafe_shrink_icon_visible(self, img):
             continue
         if _cafe_click_exit_fullscreen(self):
@@ -1210,7 +1217,6 @@ def _wait_cafe_pat_feedback(self, mx, my, cx, cy, neighbours=None):
         if img is None:
             if frame_time >= deadline:
                 break
-            time.sleep(0.05)
             continue
         if processed and frame_time >= deadline:
             break
@@ -1227,7 +1233,6 @@ def _wait_cafe_pat_feedback(self, mx, my, cx, cy, neighbours=None):
             # Rank-up transition / fade frame: wait and extend the window.
             absent_since = None
             deadline = min(hard_deadline, max(deadline, frame_time + CAFE_PAT_FEEDBACK_TRANSITION_EXTEND))
-            time.sleep(0.04)
             continue
         near = _cafe_marker_near(self, img, track_x, track_y,
                                  CAFE_PAT_MARKER_SEARCH_RADIUS, neighbours)
@@ -1266,7 +1271,6 @@ def _wait_cafe_pat_feedback(self, mx, my, cx, cy, neighbours=None):
                 absent_since = frame_time
         if time.time() >= deadline:
             break
-        time.sleep(0.04)
     if absent_since is not None and time.time() - absent_since >= CAFE_PAT_MARKER_GONE_MIN_ABSENT:
         self.logger.info("Cafe pat: pat-ready marker absent >= %.1fs after click without emote; leave for next pass." % (
             CAFE_PAT_MARKER_GONE_MIN_ABSENT))
@@ -1279,7 +1283,6 @@ def _cafe_capture(self):
     self.update_screenshot_array()
     img = self.latest_img_array
     if img is None:
-        time.sleep(0.05)
         self.update_screenshot_array()
         img = self.latest_img_array
     return img
@@ -1413,9 +1416,9 @@ def _pat_cafe_student(self, marker):
             self.logger.info("Cafe pat: marker gone without emote; leave for next pass.")
             return "failed"
         if feedback is not None:
-            time.sleep(CAFE_PAT_CONFIRM_DELAY)
             # The rank-up screen may replace the emote right after the click;
             # dismiss it before confirming (never scan/click on the overlay).
+            # The guard refreshes the frame through the screenshot throttle.
             guard = _cafe_rank_up_guard(self)
             if guard == "failed":
                 self.logger.warning("Cafe pat: rank-up screen still up; abort current student.")
@@ -1531,8 +1534,21 @@ def _cafe_pan_wait_stable(self, timeout=None):
         if time.time() - start >= timeout:
             self.logger.info("Cafe pat: frame still transitioning; skip pan swipe.")
             return "busy"
-        time.sleep(0.08)
-        self.update_screenshot_array()
+        # The next iteration's rank-up guard refreshes the frame through the
+        # screenshot throttle, so no extra sleep is needed here.
+
+
+def _cafe_wait_pan_settle(self):
+    """Wait via throttled screenshots until the panned play area settles."""
+    if self.latest_img_array is None:
+        return
+    image.wait_region_settle(
+        self,
+        area=CAFE_PAN_SETTLE_AREA,
+        max_checks=CAFE_PAN_SETTLE_MAX_CHECKS,
+        stable_checks=2,
+        diff_threshold=1.0,
+    )
 
 
 def _cafe_pan_to_left_edge(self):
@@ -1562,8 +1578,7 @@ def _cafe_pan_to_left_edge(self):
         busy = 0
         self.swipe(300, 430, 1050, 430, duration=0.5)
         swipes_done += 1
-        time.sleep(0.8)
-        self.update_screenshot_array()
+        _cafe_wait_pan_settle(self)
         status = _cafe_pan_wait_stable(self)
         if status != "ready":
             if status == "busy":
@@ -1601,8 +1616,7 @@ def _cafe_pan_right_step(self):
     if status != "ready":
         return status
     self.swipe(1050, 430, 300, 430, duration=0.5)
-    time.sleep(0.8)
-    self.update_screenshot_array()
+    _cafe_wait_pan_settle(self)
     status = _cafe_pan_wait_stable(self)
     if status == "busy":
         # Swipe already happened; the next frame is still transitioning.
@@ -1625,7 +1639,9 @@ def _interaction_for_cafe_solve_method3_legacy(self):
         for j in range(0, len(res)):
             self.click(res[j][0], min(res[j][1], 591), wait_over=True)
         if i != max_times - 1:
-            time.sleep(2)
+            # Let the reaction animations settle via throttled frames instead
+            # of a fixed delay before returning to the cafe menu.
+            image.wait_region_settle(self, max_checks=6, stable_checks=2, diff_threshold=2.0)
             to_cafe(self)
             self.click(68, 636, wait_over=True, duration=1)
             self.click(1169, 90, wait_over=True, duration=1)
@@ -2000,7 +2016,8 @@ def zoom_out(self):
         # extra pinch_ins are harmless at min zoom and recover from max-zoom start
         for _ in range(7):
             self.u2().pinch_in(percent=50, steps=30)
-            time.sleep(0.4)
+            # Pace pinch inputs through the screenshot throttle (>= 0.3s).
+            self.update_screenshot_array()
     else:
         for _ in range(0, 15):
             self.control.scroll(640, 360, 10)
