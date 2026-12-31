@@ -161,14 +161,23 @@ def activity_sweep(self):
     sweep_one_time_ap = self.stage_data["sweep_ap_cost_mission"]
     total_mission = len(self.stage_data["mission"])
     if len(times) == 1 and type(times[0]) is int and times[0] == -1:
-        times = [int(ap / sum(sweep_one_time_ap[num] for num in number))] * len(number)
+        valid_cost = sum(
+            sweep_one_time_ap[num]
+            for num in number
+            if 1 <= num <= total_mission and num < len(sweep_one_time_ap)
+        )
+        times = [int(ap / valid_cost) if valid_cost > 0 else 0] * len(number)
     remaining_ap = ap
     pair_count = min(len(number), len(times))
     for i in range(pair_count):
         sweep_times = times[i]
         if not (type(sweep_times) is int and sweep_times == -1) and sweep_times <= 0:
             continue
-        cost = sweep_one_time_ap[number[i]]
+        stage_num = number[i]
+        if stage_num <= 0 or stage_num > total_mission or stage_num >= len(sweep_one_time_ap):
+            self.logger.warning(f"activity sweep task number {stage_num} out of range (1..{total_mission}), skip")
+            continue
+        cost = sweep_one_time_ap[stage_num]
         if sweep_times == -1:
             sweep_times = int(remaining_ap // cost)
         elif type(sweep_times) is float:
