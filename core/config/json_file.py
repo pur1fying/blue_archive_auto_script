@@ -6,12 +6,13 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def write_json_atomic(path, data, *, indent):
-    """Publish a complete UTF-8 document in one rename."""
+def write_json_atomic(path, data, *, indent, encoding="utf-8", newline=None):
+    """Publish a complete JSON document in one rename."""
     path = Path(path).resolve()
     # The watchfiles default filter ignores backup names ending in '~'.
-    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                prefix=f".{path.name}.", suffix="~", delete=False)
+    stream = NamedTemporaryFile(mode="w", encoding=encoding, newline=newline,
+                                dir=path.parent, prefix=f".{path.name}.",
+                                suffix="~", delete=False)
     temporary = Path(stream.name)
     try:
         with stream:

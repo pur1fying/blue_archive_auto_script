@@ -11,7 +11,15 @@ from service.injection import prepare_service_imports
 prepare_service_imports()
 
 from core.config import default_config
+from core.config.cafe_invite_switches import (
+    HAS_NO2_KEY,
+    MARKER_NAME,
+    MASTER_KEY,
+    is_baas_config_pair,
+    legacy_migrate_pair,
+)
 from core.config.config_set import ConfigSet
+from core.config.json_file import write_json_atomic
 from core.config.lesson import initialize_lesson_catalog, lesson_catalog
 from core.config.shop import SHOP_CONFIG_SPECS, shop_needs_review
 from .paths import ensure_safe_config_id, resolve_config_dir
@@ -40,7 +48,71 @@ class ConfigInitializer:
             config = ConfigSet(config_dir=config_id)
             config.update_create_quantity_entry()
             self.check_event_config(config_id, config)
+            self.check_cafe_invite_link(config_id)
             self.check_switch_config(config_id)
+
+    def check_cafe_invite_link(self, config_id: str) -> None:
+        """One-time legacy migration for the cafe invitation switch tree.
+
+        Watched config directories start before `_ensure_config`, so migration
+        belongs here. The marker is written atomically first: if that fails,
+        abort without touching config/event so the legacy migration is never
+        repeated on an already normalized profile.
+        """
+        config_dir = resolve_config_dir(self.config_root, config_id)
+        config_path = config_dir / "config.json"
+        event_path = config_dir / "event.json"
+        if not config_path.exists() or not event_path.exists():
+            return
+        try:
+            config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+            events = json.loads(event_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logger.error("Cafe invite link: cannot read %s: %s", config_id, exc)
+            self._write_error(f"cafe invite link read failed\n{exc}\n{config_id}")
+            return
+        if not is_baas_config_pair(config, events):
+            return
+
+        marker_path = config_dir / MARKER_NAME
+        has_no2 = bool(config.get(HAS_NO2_KEY, False))
+        if not marker_path.exists():
+            marker = {"version": "v16", "migrated_at": datetime.datetime.now(
+                datetime.timezone.utc).isoformat()}
+            try:
+                write_json_atomic(marker_path, marker, indent=2)
+            except Exception as exc:  # noqa: BLE001 - abort migration on marker failure
+                logger.error("Cafe invite link: marker write failed for %s: %s", config_id, exc)
+                self._write_error(f"cafe invite link marker write failed\n{exc}\n{config_id}")
+                return
+            config_new, events_new, reset_ticks = legacy_migrate_pair(
+                config, events, has_no2=has_no2)
+            self._write_with_style(config_path, config_new)
+            self._write_with_style(event_path, events_new)
+            if reset_ticks:
+                logger.info("Cafe invite link: migrated %s; next_tick reset %s", config_id, reset_ticks)
+            return
+
+        # Already migrated: only enforce has_no2/no2 legality, never re-migrate.
+        config_new = config
+        events_new = events
+        changed_config = False
+        changed_events = False
+        if not has_no2:
+            for item in events_new:
+                if isinstance(item, dict) and item.get("func_name") == "no2_cafe_invite" \
+                        and bool(item.get("enabled", False)):
+                    item["enabled"] = False
+                    changed_events = True
+            no1_on = next((bool(item.get("enabled", False)) for item in events_new
+                           if isinstance(item, dict) and item.get("func_name") == "no1_cafe_invite"), False)
+            if not no1_on and bool(config_new.get(MASTER_KEY, False)):
+                config_new[MASTER_KEY] = False
+                changed_config = True
+        if changed_config:
+            self._write_with_style(config_path, config_new)
+        if changed_events:
+            self._write_with_style(event_path, events_new)
 
     def check_switch_config(self, config_id: str = "default_config") -> None:
         path = resolve_config_dir(self.config_root, config_id) / "switch.json"
@@ -189,5 +261,25 @@ class ConfigInitializer:
         )
 
     @staticmethod
-    def _write_json(path: Path, data, *, indent: int) -> None:
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=indent), encoding="utf-8")
+    def _detect_write_style(path: Path):
+        """Preserve an existing file's encoding, indentation and newline style."""
+        raw = path.read_bytes()
+        encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+        text = raw.decode(encoding)
+        newline = "\r\n" if "\r\n" in text else "\n"
+        indents = [len(line) - len(line.lstrip(" ")) for line in text.splitlines()
+                   if line.startswith(" ") and line.strip()]
+        positive = sorted({i for i in indents if i > 0})
+        return encoding, (positive[0] if positive else 2), newline
+
+    @classmethod
+    def _write_with_style(cls, path: Path, data) -> None:
+        encoding, indent, newline = cls._detect_write_style(path)
+        write_json_atomic(path, data, indent=indent, encoding=encoding, newline=newline)
+
+    @classmethod
+    def _write_json(cls, path: Path, data, *, indent: int) -> None:
+        if path.exists():
+            cls._write_with_style(path, data)
+        else:
+            write_json_atomic(path, data, indent=indent)

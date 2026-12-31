@@ -1,18 +1,61 @@
+import time
 from datetime import datetime, timedelta, timezone
 
 from core.utils import get_nearest_hour
-from module.cafe_reward import invite_girl, to_cafe, get_invitation_ticket_status, interaction_for_cafe_solve_method3, \
-    get_invitation_ticket_next_time
+from module.cafe_reward import (
+    _CAFE_CONTROL_EXCEPTIONS,
+    _CafeRefreshDetected,
+    _cafe_invite_allowed,
+    _cafe_invite_for_cafe,
+    _cafe_next_reset_epoch,
+    invite_girl,
+    to_cafe,
+    to_no2_cafe,
+    get_invitation_ticket_status,
+    interaction_for_cafe_solve_method3,
+    get_invitation_ticket_next_time,
+)
+
+
+def _implement_cafe_invite(self, cafe_no):
+    """Restore noN_cafe_invite as a refresh-time per-cafe invitation task (5.3)."""
+    config = getattr(self, "config", None)
+    scheduler = getattr(self, "scheduler", None)
+    logger = getattr(self, "logger", None)
+    try:
+        if config is None or not bool(getattr(config, "cafe_reward_use_invitation_ticket", False)):
+            logger.info("no%s_cafe_invite: master switch off; skip." % cafe_no)
+            return True
+        if cafe_no == 2 and not bool(getattr(config, "cafe_reward_has_no2_cafe", False)):
+            logger.info("no2_cafe_invite: has_no2_cafe=false; skip.")
+            return True
+        if not _cafe_invite_allowed(self):
+            logger.info("no%s_cafe_invite: invite window/margin closed; skip navigation." % cafe_no)
+            return True
+        self.to_main_page()
+        to_cafe(self, True)
+        if cafe_no == 2:
+            to_no2_cafe(self)
+        self._cafe_refresh_epoch = _cafe_next_reset_epoch(self, time.time())
+        invited = _cafe_invite_for_cafe(self, cafe_no)
+        if invited and scheduler is not None and hasattr(scheduler, "is_event_enabled") \
+                and not scheduler.is_event_enabled("cafe_reward"):
+            logger.info("no%s_cafe_invite: cafe_reward disabled; patting cafe%s fallback." % (
+                cafe_no, cafe_no))
+            interaction_for_cafe_solve_method3(self)
+        return True
+    except _CAFE_CONTROL_EXCEPTIONS:
+        raise
+    except _CafeRefreshDetected:
+        logger.info("no%s_cafe_invite: refresh detected during invite task; skip." % cafe_no)
+        return True
+    except Exception as exc:  # noqa: BLE001 - invitation failures must not stop scheduling
+        logger.warning("no%s_cafe_invite: unexpected failure; skip (%s)" % (cafe_no, exc))
+        return True
 
 
 def implement(self):
-    self.to_main_page()
-    to_cafe(self, True)
-    if judge_use_invitation_ticket(self, 1):
-        invite_girl(self, 1)
-        interaction_for_cafe_solve_method3(self)
-        delay_cafe_reward_execution_time(self)
-    return True
+    return _implement_cafe_invite(self, 1)
 
 
 def judge_use_invitation_ticket(self, cafe_no=1):

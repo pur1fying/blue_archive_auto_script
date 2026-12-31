@@ -6,9 +6,12 @@ import time
 import queue
 import threading
 
+from datetime import datetime, timezone
+
 import numpy as np
 
 from core import image, color, picture
+from core.exception import FunctionCallTimeout, PackageIncorrect, RequestHumanTakeOver
 from core.utils import merge_nearby_coordinates
 from statistics import median
 
@@ -142,6 +145,19 @@ CAFE_FULLSCREEN_ICON_ROI = (1150, 0, 1280, 64)
 CAFE_FULLSCREEN_ICON_THRESHOLD = 0.60
 CAFE_FULLSCREEN_ICON_SCALES = (0.90, 0.95, 1.00, 1.05)
 CAFE_FULLSCREEN_FRAME_DIFF = 8.0
+# Scheduling / invitation / refresh-detection constants (schedule optimization v1.5).
+CAFE_PAT_CYCLE_INTERVAL = 10800
+CAFE_PAT_NEXT_BUFFER = 60
+CAFE_REFRESH_START_DELAY = 20
+CAFE_REFRESH_TAIL_WINDOW = 60
+CAFE_REFRESH_GRACE = 2
+CAFE_INVITE_REFRESH_MARGIN = 20
+CAFE_INVITE_WINDOW = 2 * 3600
+CAFE_INVITE_COOLDOWN_CONFIRM = 18 * 3600
+CAFE_DEFAULT_RESETS = {'CN': [(8, 0, 0), (20, 0, 0)],
+                       'Global': [(7, 0, 0), (19, 0, 0)],
+                       'JP': [(7, 0, 0), (19, 0, 0)]}
+_CAFE_CONTROL_EXCEPTIONS = (RequestHumanTakeOver, FunctionCallTimeout, PackageIncorrect)
 
 # Normal-mode cafe UI rects in 1280x720 space: (x0, y0, x1, y1), inclusive.
 # Patting is disabled in hide-UI mode, so this zone is always the normal-mode UI.
@@ -1200,6 +1216,7 @@ def _wait_cafe_pat_feedback(self, mx, my, cx, cy, neighbours=None):
     last_full_check = 0.0
     processed = False
     while True:
+        _cafe_refresh_check(self)
         if not self.flag_run:
             return None
         if time.time() >= deadline:
@@ -1295,6 +1312,7 @@ def _pat_cafe_student(self, marker):
     offsets = _cafe_offset_order(tw, th)
     click_neighbours = []
     while offset_idx < len(offsets):
+        _cafe_refresh_check(self)
         if not self.flag_run:
             return "failed"
         # Never click while the rank-up screen is up.  A rank-up found here was
@@ -1672,7 +1690,162 @@ def _cafe_ensure_normal_ui(self, known_cafe=False):
     return False
 
 
+class _CafeRefreshDetected(Exception):
+    """Internal signal: the 04:00/16:00 student refresh happened mid-run."""
+
+
+def _cafe_resets(self):
+    scheduler = getattr(self, "scheduler", None)
+    resets = []
+    if scheduler is not None and hasattr(scheduler, "get_daily_reset"):
+        resets = scheduler.get_daily_reset('cafe_reward')
+    if resets:
+        return [tuple(x) for x in resets]
+    logger = getattr(self, "logger", None)
+    if logger is not None:
+        logger.warning("cafe_reward daily_reset missing; fallback to server default.")
+    server = getattr(self, "server", None)
+    return CAFE_DEFAULT_RESETS.get(server, CAFE_DEFAULT_RESETS['CN'])
+
+
+def _cafe_next_reset_epoch(self, after_ts):
+    resets = _cafe_resets(self)
+    if not resets:
+        return None
+    day = datetime.fromtimestamp(after_ts, tz=timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    base = day.timestamp()
+    best = None
+    for h, m, s in resets:
+        ts = base + h * 3600 + m * 60 + s
+        if ts <= after_ts:
+            ts += 86400
+        if best is None or ts < best:
+            best = ts
+    return best
+
+
+def _cafe_last_reset_epoch(self, now_ts):
+    resets = _cafe_resets(self)
+    if not resets:
+        return None
+    day = datetime.fromtimestamp(now_ts, tz=timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    base = day.timestamp()
+    best = None
+    for h, m, s in resets:
+        ts = base + h * 3600 + m * 60 + s
+        if ts > now_ts:
+            ts -= 86400
+        if best is None or ts > best:
+            best = ts
+    return best
+
+
+def _cafe_event_interval_warning(self):
+    scheduler = getattr(self, "scheduler", None)
+    if scheduler is None or not hasattr(scheduler, "get_interval"):
+        return
+    try:
+        interval = scheduler.get_interval('cafe_reward')
+    except Exception:
+        return
+    if interval != CAFE_PAT_CYCLE_INTERVAL:
+        logger = getattr(self, "logger", None)
+        if logger is not None:
+            logger.warning(
+                "cafe_reward event interval %s != %s; using fixed 3h pat cycle." % (
+                    interval, CAFE_PAT_CYCLE_INTERVAL))
+
+
+def _cafe_pat_delay_plan(self, now=None):
+    now = time.time() if now is None else now
+    _cafe_event_interval_warning(self)
+    interval = CAFE_PAT_CYCLE_INTERVAL
+    last_reset = _cafe_last_reset_epoch(self, now)
+    next_reset = _cafe_next_reset_epoch(self, now)
+    if last_reset is not None and (now - last_reset) <= CAFE_REFRESH_TAIL_WINDOW:
+        # Run finished within 60s after a refresh (may have crossed it unseen):
+        # schedule the first round right after this refresh.
+        target = last_reset + CAFE_REFRESH_START_DELAY
+        return max(CAFE_PAT_NEXT_BUFFER, target - now), "refresh_align", next_reset
+    nominal = now + interval + CAFE_PAT_NEXT_BUFFER
+    if next_reset is not None and nominal >= next_reset:
+        target = next_reset + CAFE_REFRESH_START_DELAY
+        return max(0.0, target - now), "refresh_align", next_reset
+    return interval + CAFE_PAT_NEXT_BUFFER, "interval", next_reset
+
+
+def _cafe_next_pat_delay(self, now=None):
+    return _cafe_pat_delay_plan(self, now)[0]
+
+
+def _cafe_invite_window_open(self, now=None):
+    now = time.time() if now is None else now
+    last_reset = _cafe_last_reset_epoch(self, now)
+    return last_reset is not None and (now - last_reset) <= CAFE_INVITE_WINDOW
+
+
+def _cafe_invite_margin_ok(self, now=None):
+    now = time.time() if now is None else now
+    next_reset = _cafe_next_reset_epoch(self, now)
+    return next_reset is None or (next_reset - now) >= CAFE_INVITE_REFRESH_MARGIN
+
+
+def _cafe_invite_allowed(self, now=None):
+    now = time.time() if now is None else now
+    return _cafe_invite_window_open(self, now) and _cafe_invite_margin_ok(self, now)
+
+
+def _cafe_refresh_check(self, now=None):
+    epoch = getattr(self, "_cafe_refresh_epoch", None)
+    if epoch is None:
+        return
+    now = time.time() if now is None else now
+    if now >= epoch + CAFE_REFRESH_GRACE:
+        raise _CafeRefreshDetected(
+            "cafe refresh detected at %s (refresh epoch %s)" % (now, epoch))
+
+
+def _cafe_format_epoch(ts):
+    if ts is None:
+        return "none"
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _cafe_batch_label(self, ts):
+    resets = _cafe_resets(self)
+    if not resets:
+        return "unknown"
+    day = datetime.fromtimestamp(ts, tz=timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    base = day.timestamp()
+    best_label = "unknown"
+    best_ts = None
+    for h, m, s in resets:
+        rts = base + h * 3600 + m * 60 + s
+        if rts > ts:
+            rts -= 86400
+        if best_ts is None or rts > best_ts:
+            best_ts = rts
+            best_label = datetime.fromtimestamp(rts).strftime("%H:%M")
+    return best_label
+
+
 def interaction_for_cafe_solve_method3(self):
+    self._cafe_attempt_patted = 0
+    try:
+        _interaction_for_cafe_solve_method3_impl(self)
+    except _CafeRefreshDetected:
+        patted = getattr(self, "_cafe_attempt_patted", 0)
+        self._cafe_run_patted = getattr(self, "_cafe_run_patted", 0) + patted
+        self.logger.info(
+            "Cafe interaction interrupted by refresh: %s student(s) patted this attempt." % patted)
+        raise
+    self._cafe_run_patted = getattr(self, "_cafe_run_patted", 0) + getattr(self, "_cafe_attempt_patted", 0)
+
+
+def _interaction_for_cafe_solve_method3_impl(self):
     if not _cafe_templates_available(self):
         self.logger.warning("Cafe pat-ready / emote templates missing; fallback to gift-based interaction.")
         _interaction_for_cafe_solve_method3_legacy(self)
@@ -1719,6 +1892,7 @@ def interaction_for_cafe_solve_method3(self):
     deadline = time.time() + CAFE_PAT_TOTAL_BUDGET
     budget_reached = False
     for pass_idx in range(max_passes):
+        _cafe_refresh_check(self)
         if not self.flag_run:
             break
         if time.time() >= deadline:
@@ -1733,6 +1907,7 @@ def interaction_for_cafe_solve_method3(self):
         view_idx = 0
         pan_busy_retries = 0
         while view_idx < CAFE_PAT_VIEW_COUNT:
+            _cafe_refresh_check(self)
             if not self.flag_run:
                 break
             if time.time() >= deadline:
@@ -1829,6 +2004,7 @@ def interaction_for_cafe_solve_method3(self):
                     result = _pat_cafe_student(self, cur)
                     if result == "success":
                         new_success += 1
+                        self._cafe_attempt_patted = total_success + new_success
             if view_idx == CAFE_PAT_VIEW_COUNT - 1:
                 break
             self.update_screenshot_array()
@@ -1862,6 +2038,7 @@ def interaction_for_cafe_solve_method3(self):
                 continue
             view_idx += 1
         total_success += new_success
+        self._cafe_attempt_patted = total_success
         self.logger.info("Cafe pat pass %s finished: +%s, total %s." % (
             pass_idx + 1, new_success, total_success))
         guard = _cafe_rank_up_guard(self)
@@ -1882,7 +2059,97 @@ def interaction_for_cafe_solve_method3(self):
     self.logger.info("Cafe interaction finished: %s student(s) patted." % total_success)
 
 
-def implement(self):
+def _cafe_invite_for_cafe(self, cafe_no):
+    now = time.time()
+    if not _cafe_invite_allowed(self, now):
+        self.logger.info(
+            "Cafe invite: cafe%s skipped; window %s, margin %s (defer to next refresh)." % (
+                cafe_no,
+                "open" if _cafe_invite_window_open(self, now) else "closed",
+                "ok" if _cafe_invite_margin_ok(self, now) else "too_close"))
+        return False
+    _cafe_refresh_check(self)
+    if not get_invitation_ticket_status(self):
+        self.logger.info("Cafe invite: cafe%s unavailable; defer to next refresh." % cafe_no)
+        return False
+    max_attempts = 3
+    last_reason = "unknown"
+    for attempt in range(1, max_attempts + 1):
+        _cafe_refresh_check(self)
+        try:
+            result = invite_girl(self, cafe_no)
+        except _CAFE_CONTROL_EXCEPTIONS:
+            raise
+        except _CafeRefreshDetected:
+            raise
+        except Exception as exc:
+            self.logger.warning(
+                "Cafe invite: cafe%s attempt %s/%s raised: %s" % (
+                    cafe_no, attempt, max_attempts, exc))
+            result = False
+        if result == "rejected":
+            self.logger.info(
+                "Cafe invite: cafe%s attempt %s/%s rejected (duplicate/switch); not retrying." % (
+                    cafe_no, attempt, max_attempts))
+            to_cafe(self)
+            return False
+        try:
+            to_cafe(self)
+        except _CAFE_CONTROL_EXCEPTIONS:
+            raise
+        if getattr(self, "latest_img_array", None) is None:
+            self.update_screenshot_array()
+        if getattr(self, "latest_img_array", None) is None:
+            self.logger.warning(
+                "Cafe invite: cafe%s attempt %s/%s screenshot unavailable; result uncertain, not retrying." % (
+                    cafe_no, attempt, max_attempts))
+            return False
+        if get_invitation_ticket_status(self):
+            last_reason = "ticket still available after invite (result=%s)" % (result,)
+        else:
+            cooldown = get_invitation_ticket_next_time(self)
+            if cooldown is None:
+                self.logger.warning(
+                    "Cafe invite: cafe%s attempt %s/%s ticket unavailable but cooldown OCR failed; result uncertain, not retrying." % (
+                        cafe_no, attempt, max_attempts))
+                return False
+            if cooldown >= CAFE_INVITE_COOLDOWN_CONFIRM:
+                self.logger.info(
+                    "Cafe invite: cafe%s attempt %s/%s succeeded (cooldown %ss)." % (
+                        cafe_no, attempt, max_attempts, cooldown))
+                return True
+            last_reason = "ticket cooldown %ss not consistent with fresh invite" % cooldown
+        self.logger.info(
+            "Cafe invite: cafe%s attempt %s/%s retryable failure (%s)." % (
+                cafe_no, attempt, max_attempts, last_reason))
+        if attempt < max_attempts:
+            time.sleep(1.5)
+    self.logger.warning(
+        "Cafe invite: cafe%s failed after %s attempts (%s); continue patting regular students, ticket deferred to next refresh." % (
+            cafe_no, max_attempts, last_reason))
+    return False
+
+
+def _cafe_invite_cafe_enabled(self, cafe_no):
+    """Parent/child switch tree: master AND per-cafe scheduler task."""
+    config = getattr(self, "config", None)
+    scheduler = getattr(self, "scheduler", None)
+    if config is None or scheduler is None or not hasattr(scheduler, "is_event_enabled"):
+        return False
+    if not bool(getattr(config, "cafe_reward_use_invitation_ticket", False)):
+        return False
+    if cafe_no == 1:
+        sub_event = "no1_cafe_invite"
+    elif cafe_no == 2:
+        sub_event = "no2_cafe_invite"
+        if not bool(getattr(config, "cafe_reward_has_no2_cafe", False)):
+            return False
+    else:
+        return False
+    return bool(scheduler.is_event_enabled(sub_event))
+
+
+def _cafe_implement_attempt(self):
     # Only acts on positive cafe-fullscreen evidence (visible shrink icon, or
     # pat-ready markers / speech bubbles before a neutral probe); otherwise
     # this is a no-op and to_main_page() normalizes the entry.
@@ -1892,35 +2159,58 @@ def implement(self):
     if self.config.cafe_reward_collect_hour_reward and get_cafe_earning_status(self):
         collect(self)
         to_cafe(self, False)
-    ticket1_next_time = None
-    ticket2_next_time = None
-    if self.config.cafe_reward_use_invitation_ticket:
-        if not get_invitation_ticket_status(self):
-            ticket1_next_time = get_invitation_ticket_next_time(self)
-        else:
-            invite_girl(self, 1)
+    _cafe_refresh_check(self)
+    if _cafe_invite_cafe_enabled(self, 1):
+        _cafe_invite_for_cafe(self, 1)
     interaction_for_cafe_solve_method3(self)
     if self.config.cafe_reward_has_no2_cafe:
         self.logger.info("start no2 cafe relationship interaction")
+        _cafe_refresh_check(self)
         _cafe_restore_entry_fullscreen(self)
         to_no2_cafe(self)
-        if self.config.cafe_reward_use_invitation_ticket:
-            if not get_invitation_ticket_status(self):
-                ticket2_next_time = get_invitation_ticket_next_time(self)
-            else:
-                invite_girl(self, 2)
+        if _cafe_invite_cafe_enabled(self, 2):
+            _cafe_refresh_check(self)
+            _cafe_invite_for_cafe(self, 2)
+        _cafe_refresh_check(self)
         interaction_for_cafe_solve_method3(self)
 
-    # handle next time according to invitation ticket cool time and interval
-    if ticket1_next_time is not None:
-        self.next_time = ticket1_next_time
-    if ticket2_next_time is not None:
-        if self.next_time == 0:
-            self.next_time = ticket2_next_time
-        else:
-            self.next_time = min(ticket2_next_time, self.next_time)
-    if self.next_time > self.scheduler.get_interval('cafe_reward'):
-        self.next_time = 0
+
+def implement(self):
+    restart_count = 0
+    max_restarts = 1
+    while True:
+        now = time.time()
+        self._cafe_run_patted = 0
+        self._cafe_refresh_epoch = _cafe_next_reset_epoch(self, now)
+        attempt = restart_count + 1
+        self.logger.info(
+            "Cafe batch %s attempt %s: refresh_epoch=%s" % (
+                _cafe_batch_label(self, now), attempt,
+                _cafe_format_epoch(self._cafe_refresh_epoch)))
+        try:
+            _cafe_implement_attempt(self)
+        except _CafeRefreshDetected:
+            patted = getattr(self, "_cafe_run_patted", 0)
+            if restart_count >= max_restarts:
+                self.logger.warning(
+                    "Cafe refresh detected again after restart; stopping retries (patted %s before refresh)." % patted)
+                break
+            restart_count += 1
+            self.logger.info(
+                "Cafe refresh detected mid-run; restarting both cafes for new batch. (patted %s before refresh, restart %s/%s)" % (
+                    patted, restart_count, max_restarts))
+            time.sleep(CAFE_REFRESH_GRACE)
+            now = time.time()
+            self._cafe_refresh_epoch = _cafe_next_reset_epoch(self, now)
+            continue
+        break
+    now = time.time()
+    delay, mode, next_reset = _cafe_pat_delay_plan(self, now)
+    self.next_time = delay
+    self.logger.info(
+        "Cafe pat schedule: next in %ss (mode=%s, next_refresh=%s, invite_window=%s)" % (
+            int(round(delay)), mode, _cafe_format_epoch(next_reset),
+            "open" if _cafe_invite_window_open(self, now) else "closed"))
     return True
 
 
@@ -2096,7 +2386,13 @@ def to_invitation_ticket(self, skip_first_screenshot=False):
 
 
 def checkConfirmInvite(self, y):
-    res = to_confirm_invite(self, (785, y))
+    try:
+        res = to_confirm_invite(self, (785, y))
+    except _CAFE_CONTROL_EXCEPTIONS:
+        raise
+    except Exception as exc:
+        self.logger.warning("Cafe invite: confirm invite selection failed: %s" % exc)
+        return False
     f = False
     if res == 'cafe_switch-clothes-notice' and not self.config.cafe_reward_allow_exchange_student:
         self.logger.warning("Not Allow Student Switch Clothes")
@@ -2107,30 +2403,39 @@ def checkConfirmInvite(self, y):
         f = True
     if f:
         to_invitation_ticket(self, skip_first_screenshot=True)
-        return False
-    confirm_invite(self)
-    return True
+        return "rejected"
+    return confirm_invite(self)
 
 
 def invite_by_affection(self, affection_order):
     if to_invitation_ticket(self, True) == 'cafe_invitation-ticket-invalid':
         self.logger.info("Invitation Ticket Not Available")
-        return
+        return False
     order = {
         "lowest": "up",
         "highest": "down",
     }
     order = order[affection_order]
     self.logger.info("Invite affection [ " + affection_order + " ]")
-    change_order_type(self, 'affection')
-    change_invitation_ticket_up_down_order(self, order)
+    try:
+        change_order_type(self, 'affection')
+        change_invitation_ticket_up_down_order(self, order)
+    except _CAFE_CONTROL_EXCEPTIONS:
+        raise
+    except Exception as exc:
+        self.logger.warning("Cafe invite: affection order setup failed: %s" % exc)
+        return False
     i = 0
     lo = [226, 309, 378, 456, 536]
+    rejected = False
     while i < 5:
-        if not checkConfirmInvite(self, lo[i]):
-            i += 1
-        else:
-            return
+        res = checkConfirmInvite(self, lo[i])
+        if res is True:
+            return True
+        if res == "rejected":
+            rejected = True
+        i += 1
+    return "rejected" if rejected else False
 
 
 def to_revise_order_type(self):
@@ -2210,36 +2515,53 @@ def confirm_invite(self):
         "cafe_students-arrived": (922, 189)
     }
     img_ends = "cafe_menu"
-    picture.co_detect(self, None, None, img_ends, img_possibles, True)
+    try:
+        picture.co_detect(self, None, None, img_ends, img_possibles, True)
+    except _CAFE_CONTROL_EXCEPTIONS:
+        raise
+    except Exception as exc:
+        self.logger.warning("Cafe invite: confirm invite failed: %s" % exc)
+        return False
+    return True
 
 
 def invite_starred(self, no):
     self.logger.info("Invite Starred Student")
-    change_order_type(self, 'starred')
-    change_invitation_ticket_up_down_order(self, 'down')
-    lo = [0, 226, 309, 378, 456, 536]
-    to_confirm_invite(self, (785, lo[no]))
-    confirm_invite(self)
+    try:
+        change_order_type(self, 'starred')
+        change_invitation_ticket_up_down_order(self, 'down')
+        lo = [0, 226, 309, 378, 456, 536]
+        res = to_confirm_invite(self, (785, lo[no]))
+        rejected = (
+            (res == 'cafe_switch-clothes-notice' and not self.config.cafe_reward_allow_exchange_student)
+            or ((res == 'cafe_duplicate-invite' or res == 'cafe_duplicate-invite-notice')
+                and not self.config.cafe_reward_allow_duplicate_invite))
+        ok = confirm_invite(self)
+    except _CAFE_CONTROL_EXCEPTIONS:
+        raise
+    except Exception as exc:
+        self.logger.warning("Cafe invite: invite_starred failed: %s" % exc)
+        return False
+    if rejected:
+        return "rejected"
+    return ok
 
 
 def invite_girl(self, no=1):
     if to_invitation_ticket(self, True) == 'cafe_invitation-ticket-invalid':
         self.logger.info("Invitation Ticket Not Available")
-        return
+        return False
 
     method = self.config_set.get('cafe_reward_invite' + str(no) + '_criterion')
     self.logger.info(f"No.{no} Cafe Invite Student Method : [ {method} ].")
 
     if method == 'lowest_affection':
-        invite_by_affection(self, 'lowest')
-        return
+        return invite_by_affection(self, 'lowest')
     elif method == 'highest_affection':
-        invite_by_affection(self, 'highest')
-        return
+        return invite_by_affection(self, 'highest')
     elif method == 'starred':
         position = self.config_set.get("cafe_reward_invite" + str(no) + "_starred_student_position")
-        invite_starred(self, position)
-        return
+        return invite_starred(self, position)
 
     target_name_list = self.config_set.get('favorStudent' + str(no))
 
@@ -2247,8 +2569,7 @@ def invite_girl(self, no=1):
         self.logger.warning(
             "Current mode is invite target student but no student name configured in favorStudent" + str(no))
         self.logger.warning("Current mode fallback to invite by lowest affection")
-        invite_by_affection(self, 'lowest')
-        return
+        return invite_by_affection(self, 'lowest')
     self.logger.info("Invite Student List : " + str(target_name_list))
     search_button_region = {
         'CN': (717, 185, 857, 604),
@@ -2262,6 +2583,7 @@ def invite_girl(self, no=1):
     }
     search_button_region = search_button_region[self.server]
     ocr_region_offsets = ocr_region_offsets[self.server]
+    rejected = False
     for i in range(0, len(target_name_list)):
         to_invitation_ticket(self, skip_first_screenshot=True)
         target_name = target_name_list[i]
@@ -2303,10 +2625,13 @@ def invite_girl(self, no=1):
                 res = operate_name(res)
                 if res == target_name:
                     self.logger.info("Find Target Student [ " + target_name + " ]")
-                    if not checkConfirmInvite(self, p[1] + 10):
-                        stop_flag = True
-                        break
-                    return True
+                    confirm_res = checkConfirmInvite(self, p[1] + 10)
+                    if confirm_res is True:
+                        return True
+                    if confirm_res == "rejected":
+                        rejected = True
+                    stop_flag = True
+                    break
             st = ""
             for x in range(0, len(detected_name)):
                 st = st + detected_name[x]
@@ -2325,6 +2650,7 @@ def invite_girl(self, no=1):
                     self.click(412, 500, wait_over=True)
                     self.update_screenshot_array()
         to_cafe(self)
+    return "rejected" if rejected else False
 
 
 def to_cafe_earning_status(self):
