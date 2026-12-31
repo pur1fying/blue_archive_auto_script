@@ -422,8 +422,13 @@ def apply_changes(config_id, changes, events=None, reason=""):
                 if ev is None or enabled is None:
                     continue
                 before = json.dumps(ev, ensure_ascii=False, sort_keys=True)
+                was_enabled = bool(ev.get("enabled"))
                 ev["enabled"] = bool(enabled)
-                if ev["enabled"]:
+                if ev["enabled"] and not was_enabled:
+                    # Only re-arm events that were off: an already enabled event keeps its
+                    # pending tick, which may be due right now and still needs to run today.
+                    ev["next_tick"] = compute_schedule_tick(ev)
+                elif ev["enabled"] and not isinstance(ev.get("next_tick"), (int, float)):
                     ev["next_tick"] = compute_schedule_tick(ev)
                 if json.dumps(ev, ensure_ascii=False, sort_keys=True) != before:
                     ev_changed.append("%s=%s" % (func_name, "开" if ev["enabled"] else "关"))
@@ -815,9 +820,17 @@ def apply_scheduled(config_id, settings, *, now=None, dry_run=False):
         cur = cur.astimezone()
     state = load_state(config_id)
     entries = [x for x in (state.get("scheduled_plans") or []) if isinstance(x, dict)]
+    # Apply overdue entries in scheduled-time order, not in queue order: when several
+    # plans were missed, the latest scheduled time must win the final config values.
+    ordered = sorted(entries, key=lambda x: (
+        parse_instant(x.get("at")) is None,
+        parse_instant(x.get("at")) or cur,
+        str(x.get("created") or ""),
+        str(x.get("id") or ""),
+    ))
     remaining = []
     removed = False
-    for entry in entries:
+    for entry in ordered:
         at = parse_instant(entry.get("at"))
         if at is None or at > cur:
             remaining.append(entry)
@@ -853,12 +866,23 @@ $name = '@@NAME@@'
 $action = New-ScheduledTaskAction -Execute $python -Argument ('"' + $script + '" --due') -WorkingDirectory '@@WORKDIR@@'
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes @@INTERVAL@@)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 $t = Get-ScheduledTask -TaskName $name
 $info = Get-ScheduledTaskInfo -TaskName $name
 Write-Output ("TASK=" + $t.TaskName + ";STATE=" + $t.State + ";NEXT=" + $info.NextRunTime)
 """
+
+
+def _powershell_exe():
+    """Resolve powershell.exe without PATH: plugin workers run with a minimal environment."""
+    if os.name != "nt":
+        return "powershell"
+    system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    candidate = os.path.join(system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if os.path.isfile(candidate):
+        return candidate
+    return shutil.which("powershell") or candidate
 
 
 def install_windows_task(interval_minutes=5, python_exe=None):
@@ -879,7 +903,7 @@ def install_windows_task(interval_minutes=5, python_exe=None):
     script_ps.write_text(text, encoding="utf-8-sig")
     try:
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_ps)],
+            [_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_ps)],
             capture_output=True, text=True, timeout=60,
         )
     finally:

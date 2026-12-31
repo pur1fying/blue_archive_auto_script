@@ -32,6 +32,27 @@ def _sched():
     return _MOD
 
 
+def _package_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / "service" / "plugins" / "bundled" / PLUGIN_ID
+
+
+def _require_enabled(config_id: str) -> None:
+    """Refuse writes while the plugin is disabled or its package is not trusted."""
+    from service.plugins.manager import PluginManager
+
+    sched = _sched()
+    pj = sched.read_json(sched.CONFIG_ROOT / str(config_id) / "plugins.json", {}) or {}
+    record = (pj.get("plugins") or {}).get(PLUGIN_ID) or {}
+    if not isinstance(record, dict) or record.get("enabled") is not True:
+        raise ValueError("插件「定时改调度」已禁用，无法修改配置")
+    try:
+        digest = PluginManager._digest(_package_dir())
+    except Exception:
+        digest = None
+    if digest and record.get("trusted_digest") != digest:
+        raise ValueError("插件包已变更且未被信任，请先在插件页重新信任")
+
+
 def _read_template(sched, config_id: str) -> Dict[str, Any]:
     """Current profile values, used to prefill the '新建方案' dialog."""
     base = sched.CONFIG_ROOT / str(config_id)
@@ -154,6 +175,7 @@ def delete(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def apply(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    _require_enabled(config_id)
     sched = _sched()
     name = str(payload.get("name") or "").strip()
     result = sched.apply_power_plan(config_id, name, reason="手动-立即应用")
@@ -170,6 +192,7 @@ def apply(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def monthly_apply(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    _require_enabled(config_id)
     sched = _sched()
     which = str(payload.get("state") or "").strip()
     if which not in ("on", "off"):
@@ -184,18 +207,21 @@ def monthly_apply(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def schedule_add(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    _require_enabled(config_id)
     sched = _sched()
     entry = sched.schedule_add(config_id, payload.get("name"), payload.get("at"))
     return {"entry": entry, "message": "已排定「%s」→ %s" % (entry["name"], entry["at"])}
 
 
 def schedule_cancel(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    _require_enabled(config_id)
     sched = _sched()
     sched.schedule_cancel(config_id, str(payload.get("id") or ""))
     return {"message": "已取消这条排定"}
 
 
 def schedule_run(config_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    _require_enabled(config_id)
     sched = _sched()
     res = sched.schedule_run(config_id, str(payload.get("id") or ""))
     changed = res.get("changed") or []
