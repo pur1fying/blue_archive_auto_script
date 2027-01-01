@@ -2531,20 +2531,12 @@ def invite_starred(self, no):
         change_order_type(self, 'starred')
         change_invitation_ticket_up_down_order(self, 'down')
         lo = [0, 226, 309, 378, 456, 536]
-        res = to_confirm_invite(self, (785, lo[no]))
-        rejected = (
-            (res == 'cafe_switch-clothes-notice' and not self.config.cafe_reward_allow_exchange_student)
-            or ((res == 'cafe_duplicate-invite' or res == 'cafe_duplicate-invite-notice')
-                and not self.config.cafe_reward_allow_duplicate_invite))
-        ok = confirm_invite(self)
+        return checkConfirmInvite(self, lo[no])
     except _CAFE_CONTROL_EXCEPTIONS:
         raise
     except Exception as exc:
         self.logger.warning("Cafe invite: invite_starred failed: %s" % exc)
         return False
-    if rejected:
-        return "rejected"
-    return ok
 
 
 def invite_girl(self, no=1):
