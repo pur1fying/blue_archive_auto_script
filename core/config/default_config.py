@@ -38,7 +38,7 @@ EVENT_DEFAULT_CONFIG = """
   },
   {
     "enabled": false,
-    "priority": 0,
+    "priority": -1,
     "interval": 0,
     "daily_reset": [[20, 0, 0]],
     "next_tick": 0,
@@ -50,7 +50,7 @@ EVENT_DEFAULT_CONFIG = """
   },
   {
     "enabled": false,
-    "priority": 0,
+    "priority": -1,
     "interval": 0,
     "daily_reset": [[8, 0, 0]],
     "next_tick": 0,

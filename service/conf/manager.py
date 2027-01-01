@@ -11,8 +11,17 @@ from typing import Any, Dict, Iterable, List, Optional, Union
 
 from watchfiles import Change, awatch
 
+from core.config.cafe_invite_switches import (
+    HAS_NO2_KEY,
+    MARKER_NAME,
+    switch_state,
+    sync_after_config_patch,
+    sync_after_event_patch,
+    sync_external_change,
+)
 from core.config.json_file import write_json_atomic
 from deploy.installer.const import normalize_update_channel
+from service.conf.initializer import ConfigInitializer
 from service.types import PatchOperation, SyncPushPayload
 from service.android.config import is_reserved_profile, normalize_config as normalize_android_config
 from service.update import read_setup_toml, write_setup_toml
@@ -333,6 +342,8 @@ class ConfigManager:
         key = (resource, resource_id)
 
         async with self._async_lock():
+            if resource in ("config", "event") and resource_id is not None:
+                await self._ensure_cafe_marker_locked(resource_id)
             snapshot = self._snapshots.get(key)
             if snapshot is None:
                 snapshot = await asyncio.to_thread(self._load_from_disk, resource, resource_id)
@@ -340,6 +351,7 @@ class ConfigManager:
                 raise PatchConflictError("Incoming patch is older than current snapshot")
 
             current_data = copy.deepcopy(snapshot.data)
+            before_main = copy.deepcopy(current_data)
             ops_payload = [op.model_dump() if isinstance(op, PatchOperation) else dict(op) for op in operations]
             updated = apply_patch(current_data, ops_payload)
             if resource == "config":
@@ -356,6 +368,15 @@ class ConfigManager:
             else:
                 full_gui = updated
 
+            pair_data = None
+            push_main = False
+            if resource in ("config", "event") and resource_id is not None \
+                    and self._marker_path(resource_id).exists():
+                requested = updated
+                updated, pair_data = self._link_cafe_switches_locked(
+                    resource, resource_id, before_main, requested)
+                push_main = updated != requested or switch_state(before_main) != switch_state(updated)
+
             path = self._file_path(resource, resource_id)
             if resource == "gui":
                 to_dump = full_gui
@@ -370,23 +391,117 @@ class ConfigManager:
                 await asyncio.to_thread(self._write_json, path, to_dump, resource)
 
             disk_mtime = file_mtime_ms(path)
-            new_timestamp = max(timestamp, unix_timestamp_ms(), disk_mtime)
-            new_snapshot = ResourceSnapshot(data=updated, timestamp=new_timestamp)
+            echo_ts = max(snapshot.timestamp + 1, timestamp, unix_timestamp_ms(), disk_mtime)
+            new_snapshot = ResourceSnapshot(data=updated, timestamp=echo_ts)
             self._snapshots[key] = new_snapshot
             self._mtimes[key] = disk_mtime
+            authoritative_payload = None
+            pair_payload = None
+            if push_main:
+                # Frontend ignores frontend-origin echoes; send an authoritative root
+                # replacement with a strictly newer timestamp to correct local drift.
+                # Unrelated edits skip it so they cannot overwrite newer local input.
+                authoritative_ts = echo_ts + 1
+                self._snapshots[key].timestamp = authoritative_ts
+                authoritative_payload = SyncPushPayload(
+                    resource=resource, resource_id=resource_id, timestamp=authoritative_ts,
+                    ops=[PatchOperation(**op) for op in self._root_replace_ops(updated)],
+                    origin="backend",
+                )
+            if pair_data is not None:
+                pair_payload = await self._write_cafe_pair_locked(
+                    resource, resource_id, pair_data, echo_ts)
 
         payload = SyncPushPayload(
-            resource=resource, resource_id=resource_id, timestamp=new_snapshot.timestamp, ops=[
+            resource=resource, resource_id=resource_id, timestamp=echo_ts, ops=[
                 PatchOperation(**op) for op in ops_payload
             ], origin=origin,
         )
         await self._update_bus.publish(payload.model_dump())
-        return ResourceSnapshot(copy.deepcopy(new_snapshot.data), new_snapshot.timestamp)
+        if authoritative_payload is not None:
+            await self._update_bus.publish(authoritative_payload.model_dump())
+        if pair_payload is not None:
+            await self._update_bus.publish(pair_payload.model_dump())
+        return ResourceSnapshot(copy.deepcopy(new_snapshot.data), self._snapshots[key].timestamp)
 
     @staticmethod
     def _write_json(path: Path, data: Any, resource: str) -> None:
         indent = 4 if resource in ("config", "gui") else 2
         write_json_atomic(path, data, indent=indent)
+
+    @staticmethod
+    def _root_replace_ops(data: Any) -> List[dict[str, Any]]:
+        """Full authoritative root replacement patch for a resource snapshot."""
+        return [{"op": "replace", "path": "", "value": copy.deepcopy(data)}]
+
+    def _marker_path(self, config_id: str) -> Path:
+        return self._file_path("config", config_id).parent / MARKER_NAME
+
+    def _pair_snapshot_locked(self, resource: str, resource_id: str) -> ResourceSnapshot:
+        """Read the paired resource from disk inside the caller's lock (no recursion).
+
+        The scheduler writes next_tick without this manager, so the cached copy can
+        be older than the file until the watcher runs and must not be written back.
+        """
+        snapshot = self._load_from_disk(resource, resource_id)
+        cached = self._snapshots.get((resource, resource_id))
+        if cached is not None:
+            snapshot.timestamp = max(cached.timestamp, snapshot.timestamp)
+        return snapshot
+
+    async def _ensure_cafe_marker_locked(self, config_id: str) -> None:
+        """Run the one-time initializer migration before backend linkage."""
+        marker_path = self._marker_path(config_id)
+        if marker_path.exists():
+            return
+        try:
+            await asyncio.to_thread(ConfigInitializer(self._root).check_cafe_invite_link, config_id)
+        except Exception as exc:  # noqa: BLE001 - abort linkage if migration fails
+            logging.error("Cafe invite link: migration failed for %s: %s", config_id, exc)
+        if not marker_path.exists():
+            logging.warning("Cafe invite link: marker missing for %s; skipping linkage.", config_id)
+            return
+        for resource in ("config", "event"):
+            self._snapshots.pop((resource, config_id), None)
+
+    def _link_cafe_switches_locked(self, resource: str, config_id: str,
+                                   before_main: Any, after_main: Any) -> tuple[Any, Any]:
+        """Apply the switch rules to a patch without writing anything.
+
+        Returns the patched document to store and the new paired document, or
+        None when the paired document does not change.
+        """
+        pair_data = self._pair_snapshot_locked(
+            "event" if resource == "config" else "config", config_id).data
+        config, events = (after_main, pair_data) if resource == "config" else (pair_data, after_main)
+        if not isinstance(config, dict) or not isinstance(events, list):
+            return after_main, None
+        has_no2 = bool(config.get(HAS_NO2_KEY, False))
+        if resource == "config":
+            main_new = after_main
+            pair_new = sync_after_config_patch(before_main, config, events, has_no2)
+        else:
+            pair_new, main_new = sync_after_event_patch(before_main, events, config, has_no2)
+        return main_new, None if pair_new == pair_data else pair_new
+
+    async def _write_cafe_pair_locked(self, resource: str, config_id: str, paired_new: Any,
+                                      timestamp: float) -> SyncPushPayload:
+        """Store the paired document inside `_async_lock` and build its push."""
+        pair_resource = "event" if resource == "config" else "config"
+        pair_snapshot = self._pair_snapshot_locked(pair_resource, config_id)
+        pair_key = (pair_resource, config_id)
+        pair_path = self._file_path(pair_resource, config_id)
+        await asyncio.to_thread(self._write_json, pair_path, paired_new, pair_resource)
+        disk_mtime = file_mtime_ms(pair_path)
+        new_timestamp = max(pair_snapshot.timestamp + 1, timestamp,
+                            unix_timestamp_ms(), disk_mtime)
+        self._snapshots[pair_key] = ResourceSnapshot(data=paired_new, timestamp=new_timestamp)
+        self._mtimes[pair_key] = disk_mtime
+        ops = self._root_replace_ops(paired_new)
+        return SyncPushPayload(
+            resource=pair_resource, resource_id=config_id, timestamp=new_timestamp,
+            ops=[PatchOperation(**op) for op in ops], origin="backend",
+        )
 
     async def subscribe_updates(self) -> asyncio.Queue:
         """Subscribe to filesystem/backend/frontend config update messages."""
@@ -445,9 +560,54 @@ class ConfigManager:
         self._snapshots.pop(("event", config_id), None)
         await self._update_bus.publish(payload.model_dump())
 
+    async def _sync_cafe_external_locked(self, resource: str, config_id: str,
+                                         old_snapshot: Optional[ResourceSnapshot],
+                                         fresh_snapshot: ResourceSnapshot):
+        """Incremental linkage on external edits (marker-gated, lock already held)."""
+        pair_resource = "event" if resource == "config" else "config"
+        pair_snapshot = self._pair_snapshot_locked(pair_resource, config_id)
+        if resource == "config":
+            before_config = old_snapshot.data if old_snapshot else fresh_snapshot.data
+            after_config = fresh_snapshot.data
+            before_events = after_events = pair_snapshot.data
+        else:
+            before_events = old_snapshot.data if old_snapshot else fresh_snapshot.data
+            after_events = fresh_snapshot.data
+            before_config = after_config = pair_snapshot.data
+        if not isinstance(after_config, dict) or not isinstance(after_events, list):
+            return []
+        has_no2 = bool(after_config.get(HAS_NO2_KEY, False))
+        cfg_new, evs_new = sync_external_change(
+            before_config, before_events, after_config, after_events,
+            has_no2, migrated=True)
+        payloads = []
+        for side, new_data in (("config", cfg_new), ("event", evs_new)):
+            current = fresh_snapshot.data if side == resource else pair_snapshot.data
+            if new_data == current:
+                continue
+            side_path = self._file_path(side, config_id)
+            await asyncio.to_thread(self._write_json, side_path, new_data, side)
+            disk_mtime = file_mtime_ms(side_path)
+            prev_ts = fresh_snapshot.timestamp if side == resource else pair_snapshot.timestamp
+            new_ts = max(prev_ts + 1, unix_timestamp_ms(), disk_mtime)
+            self._snapshots[(side, config_id)] = ResourceSnapshot(data=new_data, timestamp=new_ts)
+            self._mtimes[(side, config_id)] = disk_mtime
+            if side == resource:
+                fresh_snapshot.data = new_data
+                fresh_snapshot.timestamp = new_ts
+            else:
+                payloads.append(SyncPushPayload(
+                    resource=side, resource_id=config_id, timestamp=new_ts,
+                    ops=[PatchOperation(**op) for op in self._root_replace_ops(new_data)],
+                    origin="backend",
+                ))
+        return payloads
+
     async def _check_resource(self, resource: str, resource_id: Optional[str], *, changed: bool = False) -> None:
         key = (resource, resource_id)
         path = self._file_path(resource, resource_id)
+        extra_payloads = []
+        main_payload = None
         for attempt in range(3):
             try:
                 async with self._async_lock():
@@ -462,6 +622,34 @@ class ConfigManager:
                     fresh_snapshot = self._load_from_disk(resource, resource_id)
                     if old_snapshot is not None:
                         fresh_snapshot.timestamp = max(old_snapshot.timestamp, fresh_snapshot.timestamp)
+                        self._snapshots[key].timestamp = fresh_snapshot.timestamp
+                    marker_exists = resource in ("config", "event") and resource_id is not None \
+                        and self._marker_path(resource_id).exists()
+                    if marker_exists:
+                        extra_payloads = await self._sync_cafe_external_locked(
+                            resource, resource_id, old_snapshot, fresh_snapshot)
+                    if old_snapshot is None:
+                        ops = self._root_replace_ops(fresh_snapshot.data)
+                    else:
+                        ops = diff_documents(old_snapshot.data, fresh_snapshot.data)
+                        if ops and marker_exists:
+                            ops = self._root_replace_ops(fresh_snapshot.data)
+                        if ops:
+                            # Frontend deduplicates pushes with ts <= local; enforce strict growth.
+                            disk_mtime = file_mtime_ms(path)
+                            fresh_snapshot.timestamp = max(
+                                old_snapshot.timestamp + 1, fresh_snapshot.timestamp, disk_mtime)
+                            self._snapshots[key].timestamp = fresh_snapshot.timestamp
+                        else:
+                            self._snapshots[key].timestamp = fresh_snapshot.timestamp
+                    if ops:
+                        main_payload = SyncPushPayload(
+                            resource=resource,
+                            resource_id=resource_id,
+                            timestamp=fresh_snapshot.timestamp,
+                            ops=[PatchOperation(**op) for op in ops],
+                            origin="filesystem",
+                        )
                 break
             except FileNotFoundError:
                 return
@@ -470,20 +658,10 @@ class ConfigManager:
                     logging.warning("Cannot read %s, keeping the last snapshot: %s", path, exc)
                     return
                 await asyncio.sleep(0.05 * (attempt + 1))
-        if old_snapshot is None:
-            ops = [{"op": "replace", "path": "", "value": fresh_snapshot.data}]
-        else:
-            ops = diff_documents(old_snapshot.data, fresh_snapshot.data)
-        if not ops:
-            return
-        payload = SyncPushPayload(
-            resource=resource,
-            resource_id=resource_id,
-            timestamp=fresh_snapshot.timestamp,
-            ops=[PatchOperation(**op) for op in ops],
-            origin="filesystem",
-        )
-        await self._update_bus.publish(payload.model_dump())
+        if main_payload is not None:
+            await self._update_bus.publish(main_payload.model_dump())
+        for payload in extra_payloads:
+            await self._update_bus.publish(payload.model_dump())
 
     async def watch_filesystem(self) -> None:
         """Watch config files and setup.toml, publishing resource-level changes."""

@@ -321,7 +321,12 @@ class Baas_thread:
                 self.button_signal.emit("启动")
             self.flag_run = False
         elif msg == "solve":
-            return self.solve(task)
+            self.next_time = 0
+            ok = self.solve(task)
+            if ok and task == 'cafe_reward' and self.scheduler is not None and self.next_time > 0:
+                next_tick = self.scheduler.systole(task, self.next_time, force_task=True)
+                self.logger.info(task + " next_time : " + str(next_tick))
+            return ok
 
     def thread_starter(self):
         """Run scheduled tasks until stopped by the user or an unrecoverable error."""

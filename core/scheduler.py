@@ -30,6 +30,21 @@ class Scheduler:
                 return item['interval']
         return 0
 
+    def get_daily_reset(self, func_name):
+        for item in self._event_config:
+            if item['func_name'] == func_name:
+                resets = item.get('daily_reset') or []
+                return [list(x) for x in resets]
+        return []
+
+    def is_event_enabled(self, func_name) -> bool:
+        """Read-only check of the latest on-disk enabled state."""
+        self._read_config()
+        for item in self._event_config:
+            if item['func_name'] == func_name:
+                return bool(item.get('enabled', False))
+        return False
+
     def _read_config(self):
         with lock:
             with open(self.event_config_path, 'r', encoding='utf-8') as f:
@@ -54,32 +69,39 @@ class Scheduler:
 
     def systole(self, task_name: str, next_time=0, force_task=False):
         if force_task or task_name == self._current_task['current_task']:
-            for event in self._event_config:
-                if event['func_name'] == task_name:
-                    if next_time > 0:
-                        event['next_tick'] = time.time() + next_time
-                    else:
-                        interval = event['interval']
-                        if event['interval'] <= 0:
-                            interval = 86400
-                        daily_reset = event['daily_reset']  # daily_reset is a list with items like : [hour, minute, second]
-                        sorted(daily_reset, key=lambda x: x[0] * 3600 + x[1] * 60 + x[2])
-                        current = datetime.now(timezone.utc).timestamp()
-                        temp = 2 ** 63
-
-                        for i in range(0, len(daily_reset)):
-                            temp = min(self.get_next_time(daily_reset[i][0], daily_reset[i][1], daily_reset[i][2]),
-                                       temp)
-                        if current + interval >= temp:
-                            event['next_tick'] = temp
+            # `lock` is a module-level non-reentrant Lock, and `_read_config()`
+            # also acquires it: read directly inside `with lock:` and merge only
+            # the target next_tick so concurrent enabled/patch writes survive.
+            with lock:
+                with open(self.event_config_path, 'r', encoding='utf-8') as f:
+                    event_config = json.load(f)
+                for event in event_config:
+                    if event['func_name'] == task_name:
+                        if next_time > 0:
+                            event['next_tick'] = time.time() + next_time
                         else:
-                            if event['interval'] > 0:
-                                event['next_tick'] = time.time() + event['interval']
+                            interval = event['interval']
+                            if event['interval'] <= 0:
+                                interval = 86400
+                            daily_reset = event['daily_reset']  # [hour, minute, second] in UTC
+                            sorted(daily_reset, key=lambda x: x[0] * 3600 + x[1] * 60 + x[2])
+                            current = datetime.now(timezone.utc).timestamp()
+                            temp = 2 ** 63
+
+                            for i in range(0, len(daily_reset)):
+                                temp = min(self.get_next_time(daily_reset[i][0], daily_reset[i][1], daily_reset[i][2]),
+                                           temp)
+                            if current + interval >= temp:
+                                event['next_tick'] = temp
                             else:
-                                event['next_tick'] = time.time() + 86400
-                    event['next_tick'] = int(event['next_tick'])
-                    self._commit_change()
-                    return datetime.fromtimestamp(event['next_tick'])
+                                if event['interval'] > 0:
+                                    event['next_tick'] = time.time() + event['interval']
+                                else:
+                                    event['next_tick'] = time.time() + 86400
+                        event['next_tick'] = int(event['next_tick'])
+                        write_json_atomic(self.event_config_path, event_config, indent=2)
+                        self._event_config = event_config
+                        return datetime.fromtimestamp(event['next_tick'])
 
     def heartbeat(self):
         """
