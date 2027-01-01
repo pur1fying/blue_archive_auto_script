@@ -14,6 +14,7 @@ from watchfiles import Change, awatch
 from core.config.cafe_invite_switches import (
     HAS_NO2_KEY,
     MARKER_NAME,
+    switch_state,
     sync_after_config_patch,
     sync_after_event_patch,
     sync_external_change,
@@ -367,6 +368,15 @@ class ConfigManager:
             else:
                 full_gui = updated
 
+            pair_data = None
+            push_main = False
+            if resource in ("config", "event") and resource_id is not None \
+                    and self._marker_path(resource_id).exists():
+                requested = updated
+                updated, pair_data = self._link_cafe_switches_locked(
+                    resource, resource_id, before_main, requested)
+                push_main = updated != requested or switch_state(before_main) != switch_state(updated)
+
             path = self._file_path(resource, resource_id)
             if resource == "gui":
                 to_dump = full_gui
@@ -387,10 +397,10 @@ class ConfigManager:
             self._mtimes[key] = disk_mtime
             authoritative_payload = None
             pair_payload = None
-            if resource in ("config", "event") and resource_id is not None \
-                    and self._marker_path(resource_id).exists():
+            if push_main:
                 # Frontend ignores frontend-origin echoes; send an authoritative root
                 # replacement with a strictly newer timestamp to correct local drift.
+                # Unrelated edits skip it so they cannot overwrite newer local input.
                 authoritative_ts = echo_ts + 1
                 self._snapshots[key].timestamp = authoritative_ts
                 authoritative_payload = SyncPushPayload(
@@ -398,8 +408,9 @@ class ConfigManager:
                     ops=[PatchOperation(**op) for op in self._root_replace_ops(updated)],
                     origin="backend",
                 )
-                pair_payload = await self._sync_cafe_linkage_locked(
-                    resource, resource_id, before_main, updated, echo_ts)
+            if pair_data is not None:
+                pair_payload = await self._write_cafe_pair_locked(
+                    resource, resource_id, pair_data, echo_ts)
 
         payload = SyncPushPayload(
             resource=resource, resource_id=resource_id, timestamp=echo_ts, ops=[
@@ -449,29 +460,31 @@ class ConfigManager:
         for resource in ("config", "event"):
             self._snapshots.pop((resource, config_id), None)
 
-    async def _sync_cafe_linkage_locked(self, resource: str, config_id: str,
-                                        before_main: Any, after_main: Any,
-                                        timestamp: float) -> Optional[SyncPushPayload]:
-        """Cascade a backend patch onto the paired resource inside `_async_lock`."""
+    def _link_cafe_switches_locked(self, resource: str, config_id: str,
+                                   before_main: Any, after_main: Any) -> tuple[Any, Any]:
+        """Apply the switch rules to a patch without writing anything.
+
+        Returns the patched document to store and the new paired document, or
+        None when the paired document does not change.
+        """
+        pair_data = self._pair_snapshot_locked(
+            "event" if resource == "config" else "config", config_id).data
+        config, events = (after_main, pair_data) if resource == "config" else (pair_data, after_main)
+        if not isinstance(config, dict) or not isinstance(events, list):
+            return after_main, None
+        has_no2 = bool(config.get(HAS_NO2_KEY, False))
+        if resource == "config":
+            main_new = after_main
+            pair_new = sync_after_config_patch(before_main, config, events, has_no2)
+        else:
+            pair_new, main_new = sync_after_event_patch(before_main, events, config, has_no2)
+        return main_new, None if pair_new == pair_data else pair_new
+
+    async def _write_cafe_pair_locked(self, resource: str, config_id: str, paired_new: Any,
+                                      timestamp: float) -> SyncPushPayload:
+        """Store the paired document inside `_async_lock` and build its push."""
         pair_resource = "event" if resource == "config" else "config"
         pair_snapshot = self._pair_snapshot_locked(pair_resource, config_id)
-        if resource == "config":
-            before_config, after_config = before_main, after_main
-            before_events = after_events = pair_snapshot.data
-        else:
-            before_events, after_events = before_main, after_main
-            before_config = after_config = pair_snapshot.data
-        if not isinstance(after_config, dict) or not isinstance(after_events, list):
-            return None
-        has_no2 = bool(after_config.get(HAS_NO2_KEY, False))
-        if resource == "config":
-            paired_new = sync_after_config_patch(before_config, after_config,
-                                                 pair_snapshot.data, has_no2)
-        else:
-            paired_new, _ = sync_after_event_patch(before_events, after_events,
-                                                   pair_snapshot.data, has_no2)
-        if paired_new == pair_snapshot.data:
-            return None
         pair_key = (pair_resource, config_id)
         pair_path = self._file_path(pair_resource, config_id)
         await asyncio.to_thread(self._write_json, pair_path, paired_new, pair_resource)

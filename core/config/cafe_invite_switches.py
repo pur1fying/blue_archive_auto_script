@@ -35,6 +35,14 @@ def _events_by_name(events: Any) -> Dict[str, dict]:
     return result
 
 
+def switch_state(document: Any) -> tuple:
+    """Return the linked switch values held by a config or event document."""
+    if isinstance(document, dict):
+        return bool(document.get(MASTER_KEY, False)), bool(document.get(HAS_NO2_KEY, False))
+    by_name = _events_by_name(document)
+    return tuple(bool(by_name.get(name, {}).get("enabled", False)) for name in SUB_EVENTS)
+
+
 def _available(name: str, has_no2: bool) -> bool:
     return has_no2 or name != "no2_cafe_invite"
 
