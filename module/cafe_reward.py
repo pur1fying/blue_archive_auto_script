@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from core import image, color, picture
+from core.config.cafe_invite_switches import MARKER_NAME
 from core.exception import FunctionCallTimeout, PackageIncorrect, RequestHumanTakeOver
 from core.utils import merge_nearby_coordinates
 from statistics import median
@@ -2130,11 +2131,20 @@ def _cafe_invite_for_cafe(self, cafe_no):
     return False
 
 
+def _cafe_invite_switches_linked(self):
+    """Return True once the service migrated this profile to the switch tree.
+
+    The legacy GUI and the CLI never run that migration, so their per-cafe tasks
+    keep the default disabled state and must not gate the master switch.
+    """
+    config_path = getattr(self, "config_path", None)
+    return bool(config_path) and os.path.exists(os.path.join(config_path, MARKER_NAME))
+
+
 def _cafe_invite_cafe_enabled(self, cafe_no):
-    """Parent/child switch tree: master AND per-cafe scheduler task."""
+    """Parent/child switch tree: master AND per-cafe scheduler task once linked."""
     config = getattr(self, "config", None)
-    scheduler = getattr(self, "scheduler", None)
-    if config is None or scheduler is None or not hasattr(scheduler, "is_event_enabled"):
+    if config is None:
         return False
     if not bool(getattr(config, "cafe_reward_use_invitation_ticket", False)):
         return False
@@ -2146,7 +2156,15 @@ def _cafe_invite_cafe_enabled(self, cafe_no):
             return False
     else:
         return False
-    return bool(scheduler.is_event_enabled(sub_event))
+    if not _cafe_invite_switches_linked(self):
+        return True
+    scheduler = getattr(self, "scheduler", None)
+    if scheduler is None or not hasattr(scheduler, "is_event_enabled"):
+        return False
+    if not scheduler.is_event_enabled(sub_event):
+        self.logger.info("Cafe invite: cafe%s skipped; %s is disabled." % (cafe_no, sub_event))
+        return False
+    return True
 
 
 def _cafe_implement_attempt(self):

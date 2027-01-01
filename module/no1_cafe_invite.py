@@ -7,6 +7,7 @@ from module.cafe_reward import (
     _CafeRefreshDetected,
     _cafe_invite_allowed,
     _cafe_invite_for_cafe,
+    _cafe_invite_switches_linked,
     _cafe_next_reset_epoch,
     invite_girl,
     to_cafe,
@@ -23,7 +24,8 @@ def _implement_cafe_invite(self, cafe_no):
     scheduler = getattr(self, "scheduler", None)
     logger = getattr(self, "logger", None)
     try:
-        if config is None or not bool(getattr(config, "cafe_reward_use_invitation_ticket", False)):
+        if config is None or (_cafe_invite_switches_linked(self) and not bool(
+                getattr(config, "cafe_reward_use_invitation_ticket", False))):
             logger.info("no%s_cafe_invite: master switch off; skip." % cafe_no)
             return True
         if cafe_no == 2 and not bool(getattr(config, "cafe_reward_has_no2_cafe", False)):
