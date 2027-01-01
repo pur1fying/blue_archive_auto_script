@@ -438,11 +438,15 @@ class ConfigManager:
         return self._file_path("config", config_id).parent / MARKER_NAME
 
     def _pair_snapshot_locked(self, resource: str, resource_id: str) -> ResourceSnapshot:
-        """Read the paired resource snapshot inside the caller's lock (no recursion)."""
-        key = (resource, resource_id)
-        snapshot = self._snapshots.get(key)
-        if snapshot is None:
-            snapshot = self._load_from_disk(resource, resource_id)
+        """Read the paired resource from disk inside the caller's lock (no recursion).
+
+        The scheduler writes next_tick without this manager, so the cached copy can
+        be older than the file until the watcher runs and must not be written back.
+        """
+        snapshot = self._load_from_disk(resource, resource_id)
+        cached = self._snapshots.get((resource, resource_id))
+        if cached is not None:
+            snapshot.timestamp = max(cached.timestamp, snapshot.timestamp)
         return snapshot
 
     async def _ensure_cafe_marker_locked(self, config_id: str) -> None:

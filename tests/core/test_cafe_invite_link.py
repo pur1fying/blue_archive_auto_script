@@ -130,6 +130,26 @@ def test_master_switch_patch_cascades_to_the_cafe_tasks(initializer):
         ("config", "frontend"), ("config", "backend"), ("event", "backend")]
 
 
+def test_master_switch_patch_keeps_a_newer_scheduler_tick(initializer):
+    path = write_profile(initializer, **{MASTER_KEY: False, HAS_NO2_KEY: True})
+    initializer.check_cafe_invite_link("test")
+
+    async def run():
+        manager = ConfigManager(initializer.project_root, asyncio.get_running_loop())
+        await manager.get_snapshot("event", "test")
+        snapshot = await manager.get_snapshot("config", "test")
+        written = Scheduler(None, str(path)).systole("lesson", 7777, force_task=True)
+        ops = [{"op": "replace", "path": "/" + MASTER_KEY, "value": True}]
+        await manager.apply_patch("config", "test", ops, snapshot.timestamp, origin="frontend")
+        return written, (await manager.get_snapshot("event", "test")).data
+
+    written, cached = asyncio.run(run())
+    events = json.loads((path / "event.json").read_text(encoding="utf-8"))
+    assert cached == events
+    assert next(item for item in events if item["func_name"] == "lesson")["next_tick"] == int(written.timestamp())
+    assert all(event["enabled"] for event in sub_events(path).values())
+
+
 @pytest.mark.parametrize("resource,path,value", [
     ("config", "/name", "renamed"), ("event", "/0/interval", 1234),
 ])
