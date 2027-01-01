@@ -32,12 +32,15 @@ class Scheduler:
 
     def _read_config(self):
         with lock:
-            with open(self.event_config_path, 'r', encoding='utf-8') as f:
-                self._event_config = json.load(f)
-                if self.event_map == {}:
-                    for item in self._event_config:
-                        self.funcs.append(item['func_name'])
-                        self.event_map[item['func_name']] = item['event_name']
+            self._read_config_unlocked()
+
+    def _read_config_unlocked(self):
+        with open(self.event_config_path, 'r', encoding='utf-8') as f:
+            self._event_config = json.load(f)
+            if self.event_map == {}:
+                for item in self._event_config:
+                    self.funcs.append(item['func_name'])
+                    self.event_map[item['func_name']] = item['event_name']
 
     def _commit_change(self):
         write_json_atomic(self.event_config_path, self._event_config, indent=2)
@@ -54,32 +57,37 @@ class Scheduler:
 
     def systole(self, task_name: str, next_time=0, force_task=False):
         if force_task or task_name == self._current_task['current_task']:
-            for event in self._event_config:
-                if event['func_name'] == task_name:
-                    if next_time > 0:
-                        event['next_tick'] = time.time() + next_time
-                    else:
-                        interval = event['interval']
-                        if event['interval'] <= 0:
-                            interval = 86400
-                        daily_reset = event['daily_reset']  # daily_reset is a list with items like : [hour, minute, second]
-                        sorted(daily_reset, key=lambda x: x[0] * 3600 + x[1] * 60 + x[2])
-                        current = datetime.now(timezone.utc).timestamp()
-                        temp = 2 ** 63
-
-                        for i in range(0, len(daily_reset)):
-                            temp = min(self.get_next_time(daily_reset[i][0], daily_reset[i][1], daily_reset[i][2]),
-                                       temp)
-                        if current + interval >= temp:
-                            event['next_tick'] = temp
+            with lock:
+                # Re-read event.json before writing: a plugin or another writer may have
+                # changed events while this task was running. Only the finished task's
+                # next_tick is updated, every other field stays as it is on disk.
+                self._read_config_unlocked()
+                for event in self._event_config:
+                    if event['func_name'] == task_name:
+                        if next_time > 0:
+                            event['next_tick'] = time.time() + next_time
                         else:
-                            if event['interval'] > 0:
-                                event['next_tick'] = time.time() + event['interval']
+                            interval = event['interval']
+                            if event['interval'] <= 0:
+                                interval = 86400
+                            daily_reset = event['daily_reset']  # daily_reset is a list with items like : [hour, minute, second]
+                            sorted(daily_reset, key=lambda x: x[0] * 3600 + x[1] * 60 + x[2])
+                            current = datetime.now(timezone.utc).timestamp()
+                            temp = 2 ** 63
+
+                            for i in range(0, len(daily_reset)):
+                                temp = min(self.get_next_time(daily_reset[i][0], daily_reset[i][1], daily_reset[i][2]),
+                                           temp)
+                            if current + interval >= temp:
+                                event['next_tick'] = temp
                             else:
-                                event['next_tick'] = time.time() + 86400
-                    event['next_tick'] = int(event['next_tick'])
-                    self._commit_change()
-                    return datetime.fromtimestamp(event['next_tick'])
+                                if event['interval'] > 0:
+                                    event['next_tick'] = time.time() + event['interval']
+                                else:
+                                    event['next_tick'] = time.time() + 86400
+                        event['next_tick'] = int(event['next_tick'])
+                        self._commit_change()
+                        return datetime.fromtimestamp(event['next_tick'])
 
     def heartbeat(self):
         """
