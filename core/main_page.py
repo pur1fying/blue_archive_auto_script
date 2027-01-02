@@ -115,7 +115,7 @@ MAIN_PAGE_RGB_POSSIBLES = {
 }
 
 
-def to_main_page(baas, skip_first_screenshot=False):
+def to_main_page(baas, skip_first_screenshot=False, time_out=600):
     """Navigate back to the main lobby by dismissing known popups and menus."""
     img_reactions = dict(MAIN_PAGE_IMG_REACTIONS)
     img_reactions.update(SERVER_MAIN_PAGE_IMG_REACTIONS[baas.server])
@@ -127,5 +127,6 @@ def to_main_page(baas, skip_first_screenshot=False):
         img_reactions,
         skip_first_screenshot,
         tentative_click=True,
+        time_out=time_out,
         recover_on_auth_timeout=False,
     )

@@ -11,6 +11,7 @@ from core.utils import android_u2_serial, is_android_runtime
 
 # reference : [ https://github.com/LmeSzinc/AzurLaneAutoScript/blob/master/module/device/connection.py ]
 class Connection:
+    _is_android_device = True
     _SERVER_TO_REGION = {
         "官服": "CN",
         "B服": "CN",
@@ -27,6 +28,12 @@ class Connection:
         self.config = self.config_set.config
         self.static_config = self.config_set.static_config
         self.server = None
+        self.serial = None
+        self.adbIP = None
+        self.adbPort = None
+        self.package = None
+        self.activity = None
+        self.app_process_window = None
         self.skip_package_detection = skip_package_detection
         self.is_android_runtime = is_android_runtime()
         if not self.is_android_runtime and self.config.server in ["Steam国际服", "日服PC端"]:
@@ -238,7 +245,7 @@ class Connection:
     def is_mumu12_family(self):
         try:
             port = int(self.adbPort)
-        except ValueError:
+        except (TypeError, ValueError):
             return False
         return 16384 <= port <= 17408
 
@@ -248,6 +255,8 @@ class Connection:
         return adb.list()
 
     def adb_shell_bytes(self, command, stream=False):
+        if not getattr(self, "_is_android_device", True):
+            raise RuntimeError("adb_shell_bytes is only supported on Android devices.")
         d = adb.device(self.serial)
         return d.shell(command, stream=stream)
 
@@ -312,6 +321,8 @@ class Connection:
         return all_available_packages
 
     def list_packages(self):
+        if not getattr(self, "_is_android_device", True):
+            raise RuntimeError("list_packages is only supported on Android devices.")
         for _ in range(3):
             d = adb.device(self.serial)
             result = []
@@ -356,6 +367,8 @@ class Connection:
         return self.activity
 
     def get_current_package(self):
+        if not getattr(self, "_is_android_device", True):
+            return ""
         if self.is_android_runtime:
             u2 = getattr(self.Baas_thread, "u2", None)
             if u2 is None:
@@ -376,6 +389,8 @@ class Connection:
         return ""
 
     def adb_connect(self):
+        if not getattr(self, "_is_android_device", True):
+            raise RuntimeError("adb_connect is only supported on Android devices.")
         for device in self.list_devices():
             if device.state == 'offline':
                 self.logger.warning(f'Device {device.serial} is offline, disconnect it before connecting')
@@ -419,6 +434,8 @@ class Connection:
         return self.serial
 
     def close_current_app(self, pkg_name=None):
+        if not getattr(self, "_is_android_device", True):
+            raise RuntimeError("close_current_app is only supported on Android devices.")
         self.logger.info("Close Current App")
         if pkg_name is None:
             pkg_name = self.get_current_package()
@@ -430,4 +447,4 @@ class Connection:
         adb.device(self.serial).app_stop(pkg_name)
 
     def is_android_device(self):
-        return self._is_android_device
+        return getattr(self, "_is_android_device", True)

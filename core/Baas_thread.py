@@ -398,6 +398,8 @@ class Baas_thread:
                 return func_dict[activity](self)
             except FunctionCallTimeout:
                 if not self.deal_with_func_call_timeout():
+                    if not self.flag_run:
+                        return True  # Human take over
                     self.push_and_log_error_msg(
                         "Function Call Timeout",
                         "Failed to Restart Game when function call timeout",
@@ -405,6 +407,8 @@ class Baas_thread:
                     return False
             except PackageIncorrect as e:
                 if not self.deal_with_package_incorrect(e.message):
+                    if not self.flag_run:
+                        return True  # Human take over
                     self.push_and_log_error_msg("Package Incorrect", "Failed to Restart Game when package incorrect")
                     return False
             except Exception:
@@ -417,10 +421,13 @@ class Baas_thread:
 
     def deal_with_package_incorrect(self, curr_pkg) -> bool:
         """Attempt up to three restarts when the foreground package drifts."""
+        if not self.is_android_device:
+            self.logger.warning("Package recovery is only supported on Android devices.")
+            return False
         self.logger.info("Handle package incorrect")
         self.logger.warning("Package incorrect")
-        self.logger.warning("Expected: " + self.package_name)
-        self.logger.warning("Get     : " + curr_pkg)
+        self.logger.warning(f"Expected: {self.package_name}")
+        self.logger.warning(f"Get     : {curr_pkg}")
         self.logger.warning("Restarting game")
         for attempt in range(3):
             if attempt != 0:
@@ -438,8 +445,22 @@ class Baas_thread:
         return False
 
     def deal_with_func_call_timeout(self) -> bool:
-        """Recover from a ``co_detect`` timeout by restarting the game."""
+        """Recover from a ``co_detect`` timeout by restarting the game or returning to main page."""
         self.logger.info("Handle function call timeout")
+        if not self.is_android_device:
+            window = getattr(self.connection, "app_process_window", None)
+            if window is not None and callable(getattr(window, "is_valid_window", None)) and not window.is_valid_window():
+                self.logger.error("PC client window is no longer valid; cannot recover from timeout.")
+                return False
+            self.logger.info("PC client does not support automatic game restart; attempting to return to main page.")
+            try:
+                self.to_main_page(time_out=60)
+                return True
+            except RequestHumanTakeOver:
+                return False
+            except Exception as exc:
+                self.logger.error(f"Return to main page after timeout failed: {exc}")
+                return False
         try:
             package = self.connection.get_current_package()
             if package != self.package_name:
@@ -448,6 +469,8 @@ class Baas_thread:
             self.connection.close_current_app(package)
             func_dict['restart'](self)
             return True
+        except RequestHumanTakeOver:
+            return False
         except Exception as exc:
             self.logger.error(f"Game restart after timeout failed: {exc}")
             return False
@@ -463,8 +486,8 @@ class Baas_thread:
     def daily_config_refresh(self):
         daily_refresh.daily_config_refresh(self)
 
-    def to_main_page(self, skip_first_screenshot=False):
-        main_page.to_main_page(self, skip_first_screenshot)
+    def to_main_page(self, skip_first_screenshot=False, time_out=600):
+        main_page.to_main_page(self, skip_first_screenshot, time_out=time_out)
 
     def get_ap(self, is_main_page=False):
         return game_assets.get_ap(self, is_main_page)
