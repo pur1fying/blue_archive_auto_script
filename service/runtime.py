@@ -727,6 +727,8 @@ class ServiceRuntime:
         if session.scrcpy_client is not None:
             return session.scrcpy_client
         connection = Connection(session.baas, skip_package_detection=True)
+        if not connection.is_android_device() or not connection.serial:
+            raise RuntimeError("Remote control is only supported on Android devices.")
         connection = adb.device(connection.serial)
         session.scrcpy_client = await ScrcpyClient(connection).init()
         return session.scrcpy_client
